@@ -3,180 +3,159 @@
   <h1>MAI</h1>
   <p><strong>Local NIST NVD vulnerability scanner for Windows</strong></p>
   <p>Research your software stack, review CVEs, and keep a personal vulnerability watchlist.</p>
+  <p>Follow a live feed of the newest AI CVEs in LLMs, agents and MCP servers, with EPSS scores.</p>
 </div>
 
----
+## <img src="static/katana.webp" alt="" width="24" align="top"> About MAI
 
-## About MAI
+I built MAI because I wanted to check my projects for known vulnerabilities
+without handing my whole dependency file to another website. Your scans stay on
+your computer, encrypted. To look things up, MAI only sends out what it's
+searching for, like a package name and version.
 
-MAI helps you review vulnerabilities in your software stack for research and
-education. Its visual theme is inspired by Maki Zen'in and Mai Zen'in. (Two of my favorite anime characters)
+I also use it to keep an eye on AI vulnerabilities. The Latest AI CVEs feed is
+how I follow what's being found in LLMs, agents and MCP servers, and learn from
+each one. It's also a starting point for my next project, which looks at how AI
+can be used to exploit software, so defenders know what to expect.
 
-MAI is an independent project and is not endorsed by NIST. CVE data can be
-incomplete or change over time, so please verify findings, affected versions,
-and remediation guidance against the upstream advisories.
+The code has short comments throughout, so it's easy to learn from or change.
 
-I made sure to add as much comments as needed to explain some of the code functions in each module for learners or anyone wanting to make changes.
+MAI isn't affiliated with or endorsed by NIST. CVE data can be incomplete or
+change, so check anything important against the original advisory. Please only
+scan software you own or are allowed to assess.
 
-## Responsible use
+## Theme Inspiration
 
-Please use MAI only to audit software you own and are explicitly authorized to
-assess. (or for educational purposes)
+The look comes from Maki and Mai Zen'in, two of my favorite anime characters.
+The katana is Maki's. The six bars in the top bar are Mai's revolver: they empty
+as you use up your NIST requests and reload over 30 seconds. Turn on Grade Labels
+in Settings and findings get ranked like sorcerers, from Special Grade down to
+Grade 3.
 
-## What you can do with MAI
+The reed at the end of the top bar is the one Mai gives Maki. It comes from the
+Japanese saying *ashi wo fukumu*, "holding a reed in one's mouth", about
+migrating geese that carry a reed for the journey. It's translated as "Perfect
+Preparation", the title of that arc, and stands for Mai's sacrifice to free Maki
+from the limits they shared as twins. It's a heartbreaking but powerful moment.
 
-- Scan a software stack you type in, one component and version per line.
-- Upload a dependency manifest: `requirements.txt`, `package.json`, or `go.mod`
-  (up to 1 MB).
-- Review CVSS scores, CWE identifiers, and CISA Known Exploited Vulnerabilities
-  (KEV) information when NIST provides it.
-- Browse the newest AI-related CVEs, hide the ones that don't matter to you, and
-  save the rest to a watchlist with your own notes.
-- Review your scan history, dismiss findings, compare scans, and export CSV or
-  Markdown reports.
-- Tidy up any time: remove single items with **×**, or clear your scan history,
-  watchlist, or hidden CVEs in one go.
-- Switch on **Offline Cache** to work only with results already stored on your
-  computer.
-- Read the [How MAI Works guide](static/how_mai_works.html) for more detail on
-  downloading, connecting, safety, your local data, and NIST requests.
+## What it does
 
-## Download, connect, and launch
+- Scans packages you type in, or a dependency file you upload (up to 5 MB).
+- Shows CVSS scores, weakness types and CISA's known-exploited flag, in the same
+  severity colours as nvd.nist.gov.
+- Shows a feed of recent AI-related CVEs (LLMs, MCP, inference servers), with
+  EPSS scores for how likely each one is to be exploited.
+- Keeps a watchlist of the CVEs you save, where you can add notes.
+- Saves your scan history, shows what's new since you last scanned a project, and
+  exports CSV or Markdown.
+- Looks up any single CVE by its ID from the box in the top bar.
+- Works offline with results it has already saved.
+- Comes with several themes, including two colorblind-friendly ones that change
+  the severity colours too.
 
-### Download and open MAI
+Files it can read:
 
-1. When a release is available, download the latest **MAI.exe** from this
-   project's official GitHub Releases page.
-2. Save it somewhere you can find it.
-3. Double-click **MAI.exe** to open MAI.
+| Language | Files |
+| --- | --- |
+| Python | `requirements.txt`, `pyproject.toml`, `Pipfile`, `Pipfile.lock`, `poetry.lock`, `uv.lock` |
+| JavaScript | `package.json`, `package-lock.json`, `npm-shrinkwrap.json` |
+| PHP | `composer.json`, `composer.lock` |
+| Ruby | `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked` |
+| Rust | `Cargo.toml`, `Cargo.lock` |
+| Go | `go.mod` |
+| Java | `pom.xml`, `build.gradle`, `build.gradle.kts` |
+| .NET | `.csproj`, `.fsproj`, `.vbproj`, `packages.config`, `Directory.Packages.props` |
 
-Windows may show a security warning for downloaded programs. Only continue if
-you downloaded MAI from the project's official release page and trust that
-source. You don't need to install Python or open a terminal.
+## Getting it
 
-MAI shows its interface with Microsoft Edge WebView2, which comes with most
-Windows 10 and 11 installations. If MAI tells you WebView2 is missing, you can
-install it from Microsoft's official
-[WebView2 download page](https://developer.microsoft.com/microsoft-edge/webview2/).
+MAI runs from its source code on the `main` branch. You'll need 64-bit Windows 10
+or 11, [Python](https://www.python.org/downloads/windows/) (I use 3.15) and
+[Git](https://git-scm.com/download/win). Then open PowerShell and run:
 
-### Connecting
+```powershell
+git clone https://github.com/MakiOkkotsu/Mai.git
+cd Mai
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python desktop.py
+```
 
-There's nothing to pair or set up. When you open MAI, it starts its own private
-local service and shows the dashboard in its window.
+Next time, open PowerShell in the `Mai` folder and run
+`.venv\Scripts\python desktop.py`. To update, run `git pull`, then
+`.venv\Scripts\python -m pip install -r requirements.txt`.
 
-- MAI normally uses `http://127.0.0.1:8000`. If another program is already
-  using port 8000, MAI quietly picks a different free port and shows the
-  address in the window title, so you don't need to close anything.
-- You can also open that address in a browser on the same computer while MAI
-  is running.
-- The service only listens on `127.0.0.1` (your own computer), so other devices
-  on your network can't connect. You don't need to open a firewall port,
-  change router settings, or forward any ports, and we recommend you don't.
-- If you see **"This MAI session has expired"**, MAI was restarted while the
-  page was open. Reload the window or browser tab and carry on.
+The [installation guide](INSTALL.md) also covers a desktop shortcut, uninstalling
+and troubleshooting.
 
-For fresh vulnerability data, MAI needs an internet connection to reach the
-NIST NVD API over HTTPS. An NVD API key is optional (see below). **Offline
-Cache** mode makes no live NVD requests and uses only results stored on your
-computer.
+MAI uses Microsoft Edge WebView2, which most Windows 10 and 11 PCs already have.
+If it says WebView2 is missing, get it from
+[Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-## Using MAI
+## Why it isn't available on Linux or macOS
 
-1. Choose **Manual Stack / Versions** to type your components, or
-   **Dependency File Upload** to pick a manifest file.
-2. Optionally enter a project name, then select **Run Scan**.
-3. Review the findings with the severity filters, search, and triage buttons.
-   Select the **×** in a search box (or press **Esc**) to clear it.
-4. Open **Trending AI CVEs** to browse the feed and save items for later.
-5. Find earlier results under **Scan History**. To export an open scan, select
-   **Export CSV** or **Export MD** and choose where to save it in the Save
-   dialog.
+MAI only runs on Windows for now. It keeps the key to your encrypted database,
+and your NVD API key if you add one, in Windows Credential Manager. On any other
+system MAI stops at startup, because it won't fall back to saving those keys in
+a plain file.
 
-### Trending AI CVEs
+Most of the rest is ordinary Python that could run elsewhere. Supporting macOS
+Keychain and the Linux keyrings, then testing on both, is what's still missing.
 
-The feed shows the newest AI-related CVEs NIST has published in the last 115
-days, searching for LLM, MCP, and AI vulnerabilities. It refreshes from NIST
-when MAI starts (at most every 12 hours); select **Update from NIST** to get the
-latest right away. Turn on **Offline Cache** if you'd rather avoid live NVD
-requests; only results that are already cached are available in that mode.
+## <img src="static/katana.webp" alt="" width="24" align="top"> Using MAI
 
-- **+ Save** adds a CVE to your watchlist. Open the **Saved** tab to add notes.
-- **×** hides a CVE from the feed. If that CVE is also in your watchlist, MAI
-  asks whether to remove it from Saved as well, or keep it saved.
-- **Clear hidden** brings back every CVE you've hidden.
-- In the **Saved** tab, **×** removes a single CVE and **Clear all saved**
-  empties your watchlist. MAI asks before deleting anything that has a note.
+Type your packages one per line, like `django 4.2.1`, or switch to Upload a file
+and pick a dependency file. Add a project name if you like, then select Run scan.
+Without an API key, NIST limits how fast MAI can ask, so a long list takes a
+while: about six seconds for each package it hasn't looked up in the last day.
 
-### Scan History
+Results show one CVE per line, with the riskiest first. A red KEV label means the
+CVE is on CISA's list of vulnerabilities being exploited in the wild, so start
+there. Use the coloured buttons to show one severity at a time, or only KEV
+findings, and click a description to read the whole thing. + Save puts a finding
+on your watchlist, and Dismiss is for ones that don't apply to you.
 
-Select **Open** to reload a scan, or **×** to delete it. **Clear history**
-deletes every saved scan after you confirm. It doesn't affect your watchlist.
-Export any reports you want to keep before clearing.
+**Check the affected versions before acting on a result.** MAI searches NVD by
+keyword, so it can show CVEs for other versions and miss some that do apply. A
+scan checks up to 40 packages and returns up to 25 CVEs for each.
 
-## Optional NVD API key
+To check a single CVE, type its ID into the box at the top and select Search.
+Next to the package box, a card cycles through the newest AI CVEs so you can keep
+an eye on them while you work.
 
-NIST limits how many requests you can make. You can request a free personal key
-from the [NVD API key page](https://nvd.nist.gov/developers/request-an-api-key)
-and add it under **Settings** for a higher allowance (50 instead of 5 requests
-every 30 seconds).
+The Guide tab in the app explains CVEs, CVSS scores and the other terms you'll
+run into. [How MAI Works](static/how_mai_works.html) covers the rest, including
+the AI feed, scan history, exporting and clearing data.
 
-Your key is saved in Windows Credential Manager, never in MAI's database. MAI
-only ever shows its last four characters, and sends it only to NIST over HTTPS.
-To remove it, open **Settings**, leave the field empty, and select **Save Key**.
+### NVD API key (optional)
 
-## Is MAI safe to use?
+Without a key NIST allows 5 requests every 30 seconds, which is fine for small
+scans. A [free API key](https://nvd.nist.gov/developers/request-an-api-key)
+raises that to 50. Paste it into Settings. It's stored in Windows Credential
+Manager, not in MAI's database, and only ever sent to NIST.
 
-MAI is designed to keep your data on your computer and to stay out of reach of
-websites and other devices:
+## Privacy and safety
 
-- **Only your computer can connect.** The local service listens on
-  `127.0.0.1` and ignores requests that come from other devices or use a
-  different web address for it.
-- **Websites can't control MAI.** Each time MAI starts, it creates a new
-  random session key that only its own window knows. Requests from other
-  websites, or requests without that key, are refused. This protects you even
-  if you visit a malicious page while MAI is running.
-- **Other pages can't embed MAI** in a hidden frame to trick you into clicking
-  buttons.
-- **MAI's window only runs MAI's own code.** A strict browser security policy
-  blocks injected scripts, and every CVE link is checked and opens only on
-  `nvd.nist.gov` or `www.cve.org`, in your normal browser.
-- **Exports are safe to open.** CSV reports are written so that spreadsheet
-  apps such as Excel can't run text in them as formulas, and Markdown reports
-  can't contain hidden links or HTML.
-- **Your data is encrypted.** MAI encrypts its local database with SQLCipher.
-  The encryption key is kept in Windows Credential Manager and unlocks only for
-  your Windows account. If you used an older version of MAI that stored data
-  unencrypted, MAI converts it automatically the first time you start the new
-  version, then overwrites and deletes the old unencrypted file.
-- **MAI's components are kept up to date.** Every library MAI uses is pinned
-  to a specific version that has been checked against public vulnerability
-  databases.
-- **No telemetry.** MAI doesn't collect or send usage data.
+Your scans, watchlist and notes live in one file,
+`%USERPROFILE%\.mai-scanner\mai.db`, encrypted with SQLCipher. The key is in
+Windows Credential Manager, tied to your Windows account. MAI doesn't collect
+usage data.
 
-Some limits are good to know about. Encryption protects your data while it's
-stored, but it can't stop malware or other software already running under your
-Windows account while you're signed in. Keep Windows updated, protect your
-account with a strong sign-in, and turn on BitLocker for extra protection of
-the files on your device. No software can be guaranteed risk-free.
+What leaves your computer, always over HTTPS:
 
-### If you lose your Windows profile
+- **To NIST's NVD:** package names and versions when you scan, CVE IDs you look
+  up, and search words like "LLM" for the AI feed.
+- **To FIRST.org:** CVE IDs, to get their EPSS scores.
 
-The database key lives in Windows Credential Manager. If it's lost or reset
-(for example, if your Windows profile is deleted or rebuilt), MAI can't unlock
-your saved data. Before changing or reinstalling your Windows profile, export
-any reports you want to keep. If only your NVD API key is lost, just enter it
-again under **Settings**.
+Uploaded files are read on your computer and never sent anywhere.
 
-## Privacy and network behavior
+MAI's local server only listens on `127.0.0.1`, so nothing else on your network
+can reach it, and it rejects requests from other websites. Pages you visit while
+MAI is open can't read your data.
 
-- MAI has no telemetry.
-- Your scan history, saved CVEs, notes, settings, and cache are stored
-  encrypted at `%USERPROFILE%\.mai-scanner\mai.db`. The key is held in Windows
-  Credential Manager and tied to your Windows account.
-- Live scans send only the component names and versions being checked to the
-  NIST NVD API over HTTPS. Uploaded files are read on your computer and are
-  never sent anywhere as files. The AI feed also comes from NIST.
-- Links you open from findings go to NVD or CVE.org in your default browser.
-- The local service is reachable only from your own computer, and only by
-  MAI's window or a browser tab showing MAI's dashboard.
+Encryption protects the file on disk. It can't protect you from malware already
+running under your account, so keep Windows updated and consider BitLocker.
+
+If your Windows profile is deleted or rebuilt, the key goes with it and MAI
+can't open your old data. Export anything you want to keep before that happens.
+
+To report a security problem, see [SECURITY.md](SECURITY.md).
