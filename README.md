@@ -159,3 +159,4 @@ If your Windows profile is deleted or rebuilt, the key goes with it and MAI
 can't open your old data. Export anything you want to keep before that happens.
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
+# Mai
