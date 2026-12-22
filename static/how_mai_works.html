@@ -43,7 +43,7 @@
     }
 
     header img { width: 54px; height: 54px; object-fit: contain; }
-    header strong { color: var(--neon); font: 800 1.25rem var(--mono); letter-spacing: .2em; }
+    header strong { color: var(--neon); font: 800 1.25rem var(--mono); letter-spacing: .14em; }
     header span { color: var(--muted); font-size: .9rem; }
 
     main { padding: 28px 0 50px; }
@@ -61,10 +61,9 @@
 
     .intro { color: var(--muted); margin-bottom: 22px; }
     .card {
-      margin: 14px 0;
-      padding: 20px;
-      border: 1px solid var(--border);
-      background: var(--surface);
+      margin: 0;
+      padding: 24px 0;
+      border-top: 1px solid var(--border);
     }
     .card ul, .card ol { padding-left: 22px; margin: 8px 0; }
     .card li + li { margin-top: 6px; }
@@ -73,6 +72,26 @@
       border-left: 3px solid var(--green);
       background: #122019;
     }
+    /* Same severity colours as the dashboard and nvd.nist.gov. */
+    .ver { font-style: italic; color: var(--muted); font-size: .85rem; margin: 0 4px 0 2px; }
+    .pill {
+      display: inline-block;
+      min-width: 96px;
+      text-align: center;
+      padding: 1px 8px;
+      border-radius: 999px;
+      color: #fff;
+      font-size: .74rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .pill.critical { background: #000; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
+    .pill.high { background: #d9534f; }
+    .pill.medium { background: #ec971f; }
+    .pill.low { background: #f2cc0c; color: #000; }
+    .pill.kev { background: #a8283c; min-width: 0; }
+
     footer {
       padding: 18px 0 30px;
       border-top: 1px solid var(--border);
@@ -101,9 +120,10 @@
     <section class="card">
       <h2>1. Download and open MAI</h2>
       <ol>
-        <li>When a release is available, download <strong>MAI.exe</strong> from the project's official GitHub Releases page.</li>
-        <li>Save the program and open it. You don't need to install Python or use a terminal.</li>
-        <li>If Windows shows a security warning, only continue if you trust the source you downloaded it from.</li>
+        <li>Install <strong>Python</strong> and <strong>Git</strong> for Windows.</li>
+        <li>In PowerShell, download MAI from its official GitHub page: <code>git clone https://github.com/MakiOkkotsu/Mai.git</code>, then <code>cd Mai</code>.</li>
+        <li>Set it up once: <code>python -m venv .venv</code>, then <code>.venv\Scripts\python -m pip install -r requirements.txt</code>.</li>
+        <li>Open it: <code>.venv\Scripts\python desktop.py</code>.</li>
       </ol>
       <p>
         MAI shows its interface with Microsoft Edge WebView2, which comes with most
@@ -143,13 +163,89 @@
         Fresh vulnerability data needs an internet connection so MAI can reach the
         NIST National Vulnerability Database (NVD) over HTTPS. An NVD API key is
         optional: add one in <strong>Settings</strong> for a higher request
-        allowance. <strong>Offline Cache</strong> mode makes no live NVD requests
+        allowance. <strong>Offline mode</strong> makes no live NVD requests
         and uses only results already stored on your computer.
       </p>
     </section>
 
     <section class="card">
-      <h2>3. The Latest AI CVE feed</h2>
+      <h2>3. Scanning and reading your results</h2>
+      <p>
+        Choose <strong>Type packages</strong> to enter one package and version per
+        line, or <strong>Upload a file</strong> to scan a dependency file of up to
+        5 MB. MAI reads Python, JavaScript, PHP, Ruby, Rust, Go, Java and .NET
+        dependency files; the README lists every supported file. Each scan checks
+        up to 40 components, and MAI tells you if your file had more.
+      </p>
+      <p>
+        Results come back as a list with one line per CVE: the CVE ID, a short
+        description, the component it was found in, a KEV label if it applies, the
+        date NIST published it, and its severity. Click a description to open the
+        full text along with the weakness type (CWE) and any action CISA asks for.
+        Click it again to close it.
+      </p>
+      <p>
+        Severity uses the same colours as nvd.nist.gov, with the CVSS version in
+        front:
+      </p>
+      <p>
+        <span class="ver">V3.1</span><span class="pill critical">9.8 Critical</span>
+        <span class="ver">V3.1</span><span class="pill high">7.5 High</span>
+        <span class="ver">V3.1</span><span class="pill medium">5.3 Medium</span>
+        <span class="ver">V3.1</span><span class="pill low">3.1 Low</span>
+      </p>
+      <ul>
+        <li>A red <span class="pill kev">KEV</span> label means the CVE is on CISA's Known Exploited Vulnerabilities list: attackers are known to be using it. Deal with those first.</li>
+        <li>The <strong>Critical</strong>, <strong>High</strong>, <strong>Medium</strong>, <strong>Low</strong> and <strong>KEV</strong> buttons above your results show only findings of that severity, or only KEV findings. <strong>All</strong> shows everything again.</li>
+        <li><strong>High risk only</strong> hides everything except CISA KEV findings and scores of 7.0 or more.</li>
+        <li><strong>New since last scan</strong> shows only findings that weren't in your previous scan of the same project.</li>
+        <li><strong>+ Save</strong> adds a finding to your watchlist, together with the component it was found in. <strong>Dismiss</strong> moves a false positive to the bottom and leaves it out of exports.</li>
+        <li>In <strong>Scan History</strong>, <strong>Open</strong> shows a scan in its own window, so your main window stays where it is.</li>
+        <li>You can select text anywhere in MAI and right-click to copy it, or right-click in a text box to paste. Ctrl+C and Ctrl+V work too.</li>
+        <li>To check a single CVE, type its ID into the <strong>CVE ID</strong> box at the top and select <strong>Search</strong> (or press <strong>Enter</strong>). MAI shows its severity, EPSS, KEV status and description, and you can save it to your watchlist. Each new lookup uses one NIST request; ones you've already looked up are remembered for 24 hours.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>4. Themes and display settings</h2>
+      <p>
+        Open <strong>Settings</strong> to change how MAI looks. <strong>Theme</strong>
+        switches between Default, Dark, Neon Pink, Electric Blue, Violet and
+        Amber, and MAI remembers your choice. Those themes keep NVD's severity
+        colours.
+      </p>
+      <p>
+        There are also two colorblind themes, which change the severity colours as
+        well. <strong>Colorblind (red-green)</strong> is for the most common types
+        of colour blindness and uses blue, vermillion, orange and sky blue in place
+        of red, orange and yellow. <strong>Colorblind (blue-yellow)</strong> uses
+        reds, pinks and cyan. Every severity label also spells out its level, so
+        you never have to rely on colour alone.
+      </p>
+      <p>
+        The Critical, High, Medium, Low and KEV filter buttons above your results look
+        like the severity labels, in the same colours. The one you've selected is full
+        colour with a ring around it. The colorblind themes use their own colours for
+        these buttons too.
+      </p>
+      <p>
+        The logo is Maki's katana. The six bars in the top bar are Mai's
+        revolver: they empty as you use up your NIST requests and refill over 30
+        seconds. Turn on <strong>Grade Labels</strong> to rank findings from
+        Special Grade down to Grade 3 in place of Critical to Low.
+      </p>
+      <p>
+        The reed at the end of the top bar is the one Mai gives Maki. It comes from
+        the Japanese saying <em>ashi wo fukumu</em>, "holding a reed in one's
+        mouth", about migrating geese that carry a reed for the journey. It's
+        translated as "Perfect Preparation" and stands for Mai's sacrifice to free
+        Maki from the limits they shared as twins. It keeps its natural colour in
+        every theme.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>5. The Latest AI CVE feed</h2>
       <p>
         The feed shows the newest AI-related CVEs that NIST has published in the
         last 115 days, from searches for LLM, MCP, and AI vulnerabilities. MAI
@@ -157,15 +253,21 @@
         <strong>Update from NIST</strong> whenever you want the very latest.
       </p>
       <p>
+        The Scanner tab also shows the newest AI CVEs on a card beside the package
+        box. It moves to the next one every few seconds and stops while your mouse
+        is over it, so you have time to read or save one. MAI checks for a newer
+        feed every 30 minutes while it's open.
+      </p>
+      <p>
         "Latest" means most recently published, which isn't the same as most
-        dangerous. That's why each CVE also shows an <strong>EPSS</strong> score
-        under its CVSS score. CVSS tells you how bad a vulnerability would be if
+        dangerous. That's why the feed also has an <strong>EPSS</strong> column
+        next to severity. CVSS tells you how bad a vulnerability would be if
         someone used it. EPSS (the Exploit Prediction Scoring System from FIRST.org)
         tells you how likely it is that someone actually will: the estimated chance
         it gets exploited in the next 30 days. Hover over a score to see how it
         ranks against all other CVEs. Scores of 10% or more are highlighted.
-        Brand-new CVEs show <strong>EPSS –</strong> until FIRST.org scores them,
-        usually within a few days.
+        Brand-new CVEs show a dash until FIRST.org scores them, usually within a
+        few days.
       </p>
       <ul>
         <li><strong>+ Save</strong> adds a CVE to your watchlist. Open the <strong>Saved</strong> tab to add your own notes.</li>
@@ -177,21 +279,24 @@
         <li><strong>Clear hidden</strong> brings back every CVE you've hidden.</li>
         <li>
           The <strong>Sort</strong> menu puts the feed and your Saved list in the order you
-          want: newest or oldest first, CVSS high to low or low to high, CISA KEV first,
+          want: newest or oldest first, highest or lowest CVSS, CISA KEV first,
           or <strong>Most likely exploited (EPSS)</strong> to see the ones attackers are most likely to use.
+          You can also click the CVE, Published, EPSS or Severity column heading;
+          click it again to reverse the order.
           CVEs without a date or score always go to the end. Your scan results have their
-          own Sort menu too, with <strong>Highest risk</strong> and <strong>Component A → Z</strong>.
+          own Sort menu too, with <strong>Highest risk</strong> and <strong>Component name</strong>.
           MAI remembers both choices the next time you open it.
         </li>
       </ul>
     </section>
 
     <section class="card">
-      <h2>4. Removing and clearing</h2>
+      <h2>6. Removing and clearing</h2>
       <ul>
         <li>In the <strong>Saved</strong> tab, <strong>×</strong> removes one CVE and <strong>Clear all saved</strong> empties your watchlist.</li>
         <li>In <strong>Scan History</strong>, <strong>×</strong> deletes one scan and <strong>Clear history</strong> deletes them all. Your watchlist isn't affected.</li>
         <li>The <strong>×</strong> in a search box clears your search. You can also press <strong>Esc</strong>.</li>
+        <li>The <strong>×</strong> in the corner of the package box empties it, ready for a new list.</li>
       </ul>
       <p>
         MAI asks before clearing everything, and before removing a saved CVE you've
@@ -201,10 +306,10 @@
     </section>
 
     <section class="card">
-      <h2>5. Saving and exporting reports</h2>
+      <h2>7. Saving and exporting reports</h2>
       <p>
-        Select <strong>Export CSV</strong> or <strong>Export MD</strong> on an open
-        scan, or <strong>Export Saved MD</strong> on your watchlist, then choose
+        Select <strong>Export CSV</strong> or <strong>Export Markdown</strong> on an open
+        scan, or <strong>Export saved</strong> on your watchlist, then choose
         where to save the file in the Save dialog.
       </p>
       <p>
@@ -216,12 +321,12 @@
     </section>
 
     <section class="card">
-      <h2>6. What information leaves your computer?</h2>
+      <h2>8. What information leaves your computer?</h2>
       <ul>
-        <li>Live scans send only the component names and versions being checked to NIST over HTTPS.</li>
-        <li>Dependency files (up to 1 MB) are read on your computer. MAI sends lookup terms, never the file itself.</li>
+        <li>Live scans send the component names and versions being checked to NIST over HTTPS. Looking up a CVE sends its ID, and updating the AI feed sends search words such as <code>LLM</code>.</li>
+        <li>Dependency files (up to 5 MB) are read on your computer. MAI sends lookup terms, never the file itself.</li>
         <li>If you add an NVD API key, it's saved in Windows Credential Manager and sent only to NIST with API requests over HTTPS. MAI only ever shows its last four characters.</li>
-        <li>When the AI feed updates, MAI asks FIRST.org for the EPSS scores of the CVEs in the feed. Only those public CVE IDs are sent: nothing from your scans, and not your API key. Offline Cache mode skips this too.</li>
+        <li>When the AI feed updates or you look up a CVE, MAI asks FIRST.org for EPSS scores. Only the public CVE IDs are sent, never your package list or your API key. Offline mode skips this too.</li>
         <li>MAI has no telemetry. Links you open go to NVD or CVE.org in your default browser.</li>
       </ul>
       <p>
@@ -233,41 +338,31 @@
     </section>
 
     <section class="card">
-      <h2>7. How MAI keeps you safe</h2>
-      <ul>
-        <li>
-          <strong>Only your computer can connect.</strong> The local service listens
-          on <code>127.0.0.1</code> and ignores any request that comes from another
-          device or uses a different web address for it.
-        </li>
-        <li>
-          <strong>Websites can't control MAI.</strong> Each time MAI starts, it
-          creates a new random session key that only its own window knows.
-          Requests from other websites, or without that key, are refused, so a
-          malicious page you visit can't read your data or change your settings.
-        </li>
-        <li>
-          <strong>Other pages can't embed MAI</strong> in a hidden frame to trick
-          you into clicking its buttons.
-        </li>
-        <li>
-          <strong>MAI's window only runs MAI's own code.</strong> A strict browser
-          security policy blocks injected scripts. Every CVE link is checked before
-          it's shown and opens only on <code>nvd.nist.gov</code> or
-          <code>www.cve.org</code>.
-        </li>
-        <li>
-          <strong>Your data is encrypted.</strong> If you used an older version of
-          MAI that stored data unencrypted, MAI converts it automatically the first
-          time you start the new version, then overwrites and deletes the old
-          unencrypted file.
-        </li>
-        <li>
-          <strong>MAI's components are kept up to date.</strong> Every library MAI
-          uses is pinned to a specific version that has been checked against public
-          vulnerability databases.
-        </li>
-      </ul>
+      <h2>9. How MAI keeps you safe</h2>
+      <p>
+        MAI's local service only listens on <code>127.0.0.1</code>, so other devices
+        on your network can't connect. Each time MAI starts it creates a new random
+        session key that only its own windows know, and it refuses requests from
+        other websites or without that key. A malicious page you visit while MAI is
+        running can't read your data or change your settings, and other pages can't
+        load MAI in a hidden frame.
+      </p>
+      <p>
+        MAI's windows only run MAI's own code: a strict browser security policy
+        blocks injected scripts, and CVE links only ever open
+        <code>nvd.nist.gov</code> or <code>www.cve.org</code>.
+      </p>
+      <p>
+        Your data is encrypted with SQLCipher, and the key is kept in Windows
+        Credential Manager, where it unlocks only for your Windows account. Every
+        library MAI uses is pinned to an exact version.
+      </p>
+      <p>
+        One library, <code>httpx</code> 0.29.0, has two known vulnerabilities
+        (CVE-2026-142228 and CVE-2026-142229), and there's no newer version yet.
+        Both need a malicious server sending crafted responses. MAI uses httpx to
+        talk to NIST and FIRST.org over HTTPS, so the risk is low.
+      </p>
       <p>
         Some limits are good to know about. Encryption protects your data while
         it's stored, but it can't stop malware or other software already running
