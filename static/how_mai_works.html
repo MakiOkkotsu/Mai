@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="How to download, connect, and safely use MAI.">
+  <title>How MAI Works</title>
+  <link rel="icon" type="image/webp" href="katana.webp">
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #090a0a;
+      --surface: #101212;
+      --border: #272d2a;
+      --text: #ecefed;
+      --muted: #a0aaa5;
+      --green: #72c49c;
+      --neon: #00ff88;
+      --mono: "Cascadia Code", Consolas, monospace;
+      --sans: "Segoe UI", Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--text);
+      font: 16px/1.65 var(--sans);
+    }
+
+    header, main, footer {
+      width: min(900px, calc(100% - 36px));
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 28px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    header img { width: 54px; height: 54px; object-fit: contain; }
+    header strong { color: var(--neon); font: 800 1.25rem var(--mono); letter-spacing: .2em; }
+    header span { color: var(--muted); font-size: .9rem; }
+
+    main { padding: 28px 0 50px; }
+    h1 { margin: 0 0 8px; font-size: clamp(1.8rem, 5vw, 2.5rem); }
+    h2 { margin: 0 0 10px; color: var(--green); font-size: 1.2rem; }
+    p { margin: 8px 0; }
+    a { color: var(--green); }
+    code {
+      overflow-wrap: anywhere;
+      padding: 2px 5px;
+      background: #171c19;
+      color: var(--green);
+      font: .9em var(--mono);
+    }
+
+    .intro { color: var(--muted); margin-bottom: 22px; }
+    .card {
+      margin: 14px 0;
+      padding: 20px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .card ul, .card ol { padding-left: 22px; margin: 8px 0; }
+    .card li + li { margin-top: 6px; }
+    .notice {
+      padding: 12px 14px;
+      border-left: 3px solid var(--green);
+      background: #122019;
+    }
+    footer {
+      padding: 18px 0 30px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: .88rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="katana.webp" alt="MAI katana emblem">
+    <div>
+      <strong>MAI</strong><br>
+      <span>Download, connection, and safety guide</span>
+    </div>
+  </header>
+
+  <main>
+    <h1>How MAI Works</h1>
+    <p class="intro">
+      This guide explains how to get MAI, how its window connects to its local
+      service, what information is sent to NIST, and how MAI keeps your data and
+      your computer safe.
+    </p>
+
+    <section class="card">
+      <h2>1. Download and open MAI</h2>
+      <ol>
+        <li>When a release is available, download <strong>MAI.exe</strong> from the project's official GitHub Releases page.</li>
+        <li>Save the program and open it. You don't need to install Python or use a terminal.</li>
+        <li>If Windows shows a security warning, only continue if you trust the source you downloaded it from.</li>
+      </ol>
+      <p>
+        MAI shows its interface with Microsoft Edge WebView2, which comes with most
+        Windows 10 and 11 installations. If MAI tells you WebView2 is missing, you
+        can install it from Microsoft's
+        <a href="https://developer.microsoft.com/microsoft-edge/webview2/">official WebView2 download page</a>.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>2. Connecting to MAI</h2>
+      <p>
+        There's nothing to pair or set up. When you open MAI, it starts its own
+        private local service and shows the dashboard in its window.
+      </p>
+      <ul>
+        <li>
+          MAI normally uses <code>http://127.0.0.1:8000</code>. If another program
+          is already using port 8000, MAI picks a different free port and shows the
+          address in its window title. You don't need to close anything.
+        </li>
+        <li>
+          You can also open that address in a browser on the same computer while
+          MAI is running.
+        </li>
+        <li>
+          The service only listens on your own computer, so other devices on your
+          Wi-Fi or network can't connect. You don't need a firewall rule, router
+          settings, or port forwarding, and we recommend you don't add them.
+        </li>
+        <li>
+          If you see <strong>"This MAI session has expired"</strong>, MAI was
+          restarted while the page was open. Reload the window or browser tab.
+        </li>
+      </ul>
+      <p>
+        Fresh vulnerability data needs an internet connection so MAI can reach the
+        NIST National Vulnerability Database (NVD) over HTTPS. An NVD API key is
+        optional: add one in <strong>Settings</strong> for a higher request
+        allowance. <strong>Offline Cache</strong> mode makes no live NVD requests
+        and uses only results already stored on your computer.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>3. The Latest AI CVE feed</h2>
+      <p>
+        The feed shows the newest AI-related CVEs that NIST has published in the
+        last 115 days, from searches for LLM, MCP, and AI vulnerabilities. MAI
+        refreshes it when you open the app (at most every 12 hours). Select
+        <strong>Update from NIST</strong> whenever you want the very latest.
+      </p>
+      <p>
+        "Latest" means most recently published, which isn't the same as most
+        dangerous. That's why each CVE also shows an <strong>EPSS</strong> score
+        under its CVSS score. CVSS tells you how bad a vulnerability would be if
+        someone used it. EPSS (the Exploit Prediction Scoring System from FIRST.org)
+        tells you how likely it is that someone actually will: the estimated chance
+        it gets exploited in the next 30 days. Hover over a score to see how it
+        ranks against all other CVEs. Scores of 10% or more are highlighted.
+        Brand-new CVEs show <strong>EPSS –</strong> until FIRST.org scores them,
+        usually within a few days.
+      </p>
+      <ul>
+        <li><strong>+ Save</strong> adds a CVE to your watchlist. Open the <strong>Saved</strong> tab to add your own notes.</li>
+        <li>
+          <strong>×</strong> hides a CVE from the feed if it isn't relevant to you.
+          If it's also in your watchlist, MAI asks whether to remove it from Saved
+          as well or keep it saved. Choose <strong>Cancel</strong> to leave everything as it was.
+        </li>
+        <li><strong>Clear hidden</strong> brings back every CVE you've hidden.</li>
+        <li>
+          The <strong>Sort</strong> menu puts the feed and your Saved list in the order you
+          want: newest or oldest first, CVSS high to low or low to high, CISA KEV first,
+          or <strong>Most likely exploited (EPSS)</strong> to see the ones attackers are most likely to use.
+          CVEs without a date or score always go to the end. Your scan results have their
+          own Sort menu too, with <strong>Highest risk</strong> and <strong>Component A → Z</strong>.
+          MAI remembers both choices the next time you open it.
+        </li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>4. Removing and clearing</h2>
+      <ul>
+        <li>In the <strong>Saved</strong> tab, <strong>×</strong> removes one CVE and <strong>Clear all saved</strong> empties your watchlist.</li>
+        <li>In <strong>Scan History</strong>, <strong>×</strong> deletes one scan and <strong>Clear history</strong> deletes them all. Your watchlist isn't affected.</li>
+        <li>The <strong>×</strong> in a search box clears your search. You can also press <strong>Esc</strong>.</li>
+      </ul>
+      <p>
+        MAI asks before clearing everything, and before removing a saved CVE you've
+        written a note on. Deleted scans and notes can't be recovered, so export
+        any reports you want to keep first.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>5. Saving and exporting reports</h2>
+      <p>
+        Select <strong>Export CSV</strong> or <strong>Export MD</strong> on an open
+        scan, or <strong>Export Saved MD</strong> on your watchlist, then choose
+        where to save the file in the Save dialog.
+      </p>
+      <p>
+        Your reports are safe to open. CSV files are written so that spreadsheet
+        apps such as Excel can't run any text in them as a formula, and Markdown
+        reports can't contain hidden links or HTML. Findings you dismiss are left
+        out of exports.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>6. What information leaves your computer?</h2>
+      <ul>
+        <li>Live scans send only the component names and versions being checked to NIST over HTTPS.</li>
+        <li>Dependency files (up to 1 MB) are read on your computer. MAI sends lookup terms, never the file itself.</li>
+        <li>If you add an NVD API key, it's saved in Windows Credential Manager and sent only to NIST with API requests over HTTPS. MAI only ever shows its last four characters.</li>
+        <li>When the AI feed updates, MAI asks FIRST.org for the EPSS scores of the CVEs in the feed. Only those public CVE IDs are sent: nothing from your scans, and not your API key. Offline Cache mode skips this too.</li>
+        <li>MAI has no telemetry. Links you open go to NVD or CVE.org in your default browser.</li>
+      </ul>
+      <p>
+        Your scan history, saved CVEs, notes, settings, and cached results are
+        stored at <code>%USERPROFILE%\.mai-scanner\mai.db</code>. MAI encrypts this
+        database with SQLCipher. Its encryption key and your optional NVD API key
+        are kept in Windows Credential Manager and tied to your Windows account.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>7. How MAI keeps you safe</h2>
+      <ul>
+        <li>
+          <strong>Only your computer can connect.</strong> The local service listens
+          on <code>127.0.0.1</code> and ignores any request that comes from another
+          device or uses a different web address for it.
+        </li>
+        <li>
+          <strong>Websites can't control MAI.</strong> Each time MAI starts, it
+          creates a new random session key that only its own window knows.
+          Requests from other websites, or without that key, are refused, so a
+          malicious page you visit can't read your data or change your settings.
+        </li>
+        <li>
+          <strong>Other pages can't embed MAI</strong> in a hidden frame to trick
+          you into clicking its buttons.
+        </li>
+        <li>
+          <strong>MAI's window only runs MAI's own code.</strong> A strict browser
+          security policy blocks injected scripts. Every CVE link is checked before
+          it's shown and opens only on <code>nvd.nist.gov</code> or
+          <code>www.cve.org</code>.
+        </li>
+        <li>
+          <strong>Your data is encrypted.</strong> If you used an older version of
+          MAI that stored data unencrypted, MAI converts it automatically the first
+          time you start the new version, then overwrites and deletes the old
+          unencrypted file.
+        </li>
+        <li>
+          <strong>MAI's components are kept up to date.</strong> Every library MAI
+          uses is pinned to a specific version that has been checked against public
+          vulnerability databases.
+        </li>
+      </ul>
+      <p>
+        Some limits are good to know about. Encryption protects your data while
+        it's stored, but it can't stop malware or other software already running
+        under your Windows account while you're signed in. Keep Windows updated,
+        protect your account with a strong sign-in, and turn on BitLocker for extra
+        protection of the files on your device.
+      </p>
+      <p>
+        The database key lives in Windows Credential Manager. If it's lost or reset
+        (for example, if your Windows profile is deleted or rebuilt), MAI can't
+        unlock your saved data, so export any reports you want to keep before
+        changing or reinstalling your Windows profile. If only your NVD API key is
+        lost, just enter it again in Settings.
+      </p>
+      <p class="notice">
+        No software can be guaranteed risk-free. NIST does not endorse MAI, and
+        vulnerability data can change. Verify findings and remediation guidance
+        against the relevant vendor or upstream advisory.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    MAI is intended for research and education on software you own or are
+    authorized to assess.
+  </footer>
+</body>
+</html>
