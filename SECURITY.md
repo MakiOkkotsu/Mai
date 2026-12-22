@@ -16,8 +16,7 @@ opening a public issue:
    used.
 
 I'll reply as soon as I can, usually within a week, and let you know when a fix
-is out. Please give me a reasonable chance to fix it before sharing details
-publicly. I'm happy to credit you in the fix unless you'd rather stay anonymous.
+is out. Please give me a reasonable chance to fix it.
 
 Please don't include real secrets, such as your own NVD API key or database key,
 in a report.
