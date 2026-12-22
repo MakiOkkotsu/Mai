@@ -3,29 +3,42 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <!-- Note: this is the whole dashboard page. The look (CSS) is in the <style> below,
-       the behaviour is in app.js (loaded at the very bottom).
-       The line below is a placeholder: every time MAI starts, the server swaps
-       __MAI_SESSION_TOKEN__ for a fresh random token. app.js reads it and sends it with every
-       API call, which is how the server knows a request really came from this page. -->
+  <!-- The server replaces this placeholder with the session token when it serves the page. -->
   <meta name="mai-session" content="__MAI_SESSION_TOKEN__" />
-  <title>MAI — NIST CVE Scanner</title>
+  <title>MAI</title>
   <link rel="icon" type="image/webp" href="/static/katana.webp" />
   <style>
-    /* Colours and fonts used everywhere. To change the look of the whole app, change these
-       variables (used below as var(--name)) instead of editing every rule one by one. */
+    /* Colour palette for the Default theme. Change these to retheme the whole dashboard.
+       The other themes below only override what they change. The Theme picker in Settings
+       sets data-theme on <html>, and app.js stores the choice through the preferences API. */
     :root {
+      color-scheme: dark;
       --bg-canvas: #090a0a;
       --bg-surface: #101212;
-      --bg-subtle: #151817;
+      --bg-subtle: #171c19;
       --bg-input: #0c0e0d;
-      --border: #222625;
-      --border-strong: #323937;
+      --border: #272d2a;
+      --border-strong: #37403c;
       --text: #ecefed;
-      --text-sec: #98a29e;
-      --muted: #65706c;
+      --text-sec: #a0aaa5;
+      --muted: #838d88;
+      --row-hover: rgba(255, 255, 255, 0.02);
+      --scroll-thumb: #454b49;
+      --scroll-thumb-hover: #5a625e;
 
       --brand-neon: #00ff88;
+      --logo-filter: none;
+      --logo-blend: lighten;
+
+      /* NVD severity pill colours, shared by the pills and the severity filter buttons. */
+      --pill-high: #d9534f;
+      --pill-high-text: #fff;
+      --pill-med: #ec971f;
+      --pill-med-text: #fff;
+      --pill-low: #f2cc0c;
+      --pill-low-text: #000;
+      --pill-kev: #a8283c;
+      --pill-kev-text: #fff;
 
       --accent: #1f6b49;
       --accent-hover: #268259;
@@ -52,9 +65,75 @@
       --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
     }
 
-    /* Applies to every element: no default spacing, sizes include the border, and square
-       corners everywhere (the sharp look is on purpose). */
-    * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0 !important; }
+
+    /* Dark: true black with neutral greys, green sign. */
+    :root[data-theme="dark"] {
+      --bg-canvas: #000000;
+      --bg-surface: #0a0a0a;
+      --bg-subtle: #141414;
+      --bg-input: #050505;
+      --border: #222222;
+      --border-strong: #333333;
+      --text-sec: #a3a3a3;
+      --muted: #7a7a7a;
+      --scroll-thumb: #3a3a3a;
+      --scroll-thumb-hover: #505050;
+    }
+
+    /* Neon colour themes: Default backgrounds with a different sign and accent colour.
+       The logo is hue-shifted from green to match. */
+    :root[data-theme="pink"] {
+      --bg-subtle: #1c1519;
+      --border: #2d2629;
+      --border-strong: #42363c;
+      --brand-neon: #ff2bd6;
+      --logo-filter: hue-rotate(165deg) saturate(1.4);
+      --accent: #8c2473;
+      --accent-hover: #a52d88;
+      --accent-tint: rgba(214, 64, 170, 0.15);
+      --accent-text: #f283d6;
+    }
+
+    :root[data-theme="blue"] {
+      --bg-subtle: #151a1d;
+      --border: #262c30;
+      --border-strong: #353f45;
+      --brand-neon: #00d9ff;
+      --logo-filter: hue-rotate(45deg) saturate(1.3);
+      --accent: #1b5f7a;
+      --accent-hover: #227593;
+      --accent-tint: rgba(40, 150, 200, 0.15);
+      --accent-text: #6cc8ea;
+    }
+
+    :root[data-theme="violet"] {
+      --bg-subtle: #19161e;
+      --border: #2a2631;
+      --border-strong: #3c3646;
+      --brand-neon: #b26bff;
+      --logo-filter: hue-rotate(125deg) saturate(1.3);
+      --accent: #5a3a90;
+      --accent-hover: #6c47ab;
+      --accent-tint: rgba(140, 90, 220, 0.15);
+      --accent-text: #bb9df2;
+    }
+
+    :root[data-theme="amber"] {
+      --bg-subtle: #1c1a14;
+      --border: #2e2b23;
+      --border-strong: #423d31;
+      --brand-neon: #ffb000;
+      --logo-filter: hue-rotate(-105deg) saturate(1.3);
+      --accent: #7a5512;
+      --accent-hover: #926617;
+      --accent-tint: rgba(220, 160, 40, 0.14);
+      --accent-text: #e8bd5c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    .btn, .chip, .row-btn, .sort-select, .badge, .toast, .file-box, .check-row,
+    input, textarea, select { border-radius: 5px; }
+    .modal { border-radius: 8px; }
 
     body {
       background: var(--bg-canvas);
@@ -68,9 +147,8 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Top bar: logo, view tabs, rate limit gauge, Offline Cache and Settings buttons */
     header {
-      background: var(--bg-surface);
+      background: var(--bg-canvas);
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
@@ -81,13 +159,15 @@
       max-width: 1380px;
       margin: 0 auto;
       padding: 0 24px;
-      min-height: 54px;
-      display: flex;
+      min-height: 80px;
+      /* Katana on the left, tabs centred in the space between, controls on the right. */
+      display: grid;
+      grid-template-columns: auto minmax(max-content, 1fr) max-content;
       align-items: center;
-      justify-content: space-between;
-      gap: 18px;
-      flex-wrap: wrap;
+      gap: 20px;
     }
+    .brand { grid-column: 1; grid-row: 1; justify-self: start; }
+    nav { grid-column: 2; grid-row: 1; justify-self: center; white-space: nowrap; }
 
     .brand {
       display: flex;
@@ -97,28 +177,19 @@
     }
 
     .katana-logo {
-      width: 38px;
-      height: 38px;
+      width: 80px;
+      height: 80px;
       object-fit: cover;
       flex-shrink: 0;
-      mix-blend-mode: lighten;
-    }
-
-    .brand-title {
-      font-family: var(--mono);
-      font-size: 1.38rem;
-      font-weight: 800;
-      letter-spacing: 0.22em;
-      color: var(--brand-neon);
-      text-shadow: 0 0 8px rgba(0, 255, 136, 0.65), 0 0 20px rgba(0, 255, 136, 0.32);
-      line-height: 1;
+      mix-blend-mode: var(--logo-blend);
+      filter: var(--logo-filter);
     }
 
     nav {
       display: flex;
       align-items: stretch;
-      height: 54px;
-      gap: 2px;
+      height: 80px;
+      gap: 4px;
     }
 
     .nav-tab {
@@ -126,12 +197,9 @@
       border: none;
       border-bottom: 2px solid transparent;
       color: var(--text-sec);
-      font-family: var(--mono);
-      font-size: 0.75rem;
+      font-size: 1.02rem;
       font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      padding: 0 14px;
+      padding: 0 11px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
@@ -152,6 +220,11 @@
     }
 
     .header-controls {
+      grid-column: 3;
+      grid-row: 1;
+      justify-self: end;
+      min-width: 0;
+      max-width: 100%;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -162,9 +235,7 @@
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 5px 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
+      padding: 5px 4px;
       font-family: var(--mono);
       font-size: 0.7rem;
       color: var(--text-sec);
@@ -175,7 +246,6 @@
     .chamber.spent { background: var(--border-strong); opacity: 0.4; }
     .chamber.offline { background: var(--med); }
 
-    /* The main area under the top bar, centred with a maximum width */
     main {
       max-width: 1380px;
       width: 100%;
@@ -184,17 +254,166 @@
       flex: 1;
     }
 
-    /* Only one view is visible at a time: switchView() in app.js adds "active" to it. */
-    .view { display: none; flex-direction: column; gap: 16px; }
+    /* Scan windows (opened from Scan History) show only the results for one scan. */
+    body.scan-window nav,
+    body.scan-window .header-controls,
+    body.scan-window #scanInputPanel { display: none; }
+    body.scan-window #scanInputPanel + .panel { border-top: none; padding-top: 0; }
+    /* The package box doesn't need the full width. */
+    #scanInputPanel { display: flex; align-items: stretch; gap: 48px; padding-top: 20px; }
+    .scan-input { flex: 0 1 680px; min-width: 0; }
+
+    /* Rotating card with the newest AI CVEs, beside the package box. */
+    .ai-ticker {
+      flex: 1 1 0;
+      min-width: 0;
+      max-width: 520px;
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid var(--border);
+      padding-left: 32px;
+    }
+    .ticker-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .ticker-title { font-weight: 600; font-size: 0.95rem; }
+    .ticker-live { display: inline-flex; align-items: center; gap: 5px; font-size: 0.74rem; color: var(--text-sec); }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-text); animation: live-pulse 2s ease-in-out infinite; }
+    @keyframes live-pulse { 50% { opacity: 0.3; } }
+    .ticker-all {
+      margin-left: auto;
+      background: none;
+      border: none;
+      color: var(--accent-text);
+      font: inherit;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .ticker-all:hover { text-decoration: underline; }
+    .ticker-card { flex: 1; transition: opacity 0.35s ease; }
+    .ticker-card.fading { opacity: 0; }
+    .ticker-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .ticker-top .cve-link { font-size: 1.05rem; }
+    .ticker-top .badge.b-KEV { margin-top: 0; }
+    .ticker-top .row-btn { margin-left: auto; }
+    .ticker-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 10px; font-size: 0.8rem; color: var(--muted); }
+    .ticker-meta .mono { font-family: var(--mono); }
+    .ticker-desc {
+      color: var(--text-sec);
+      font-size: 0.85rem;
+      line-height: 1.55;
+      display: -webkit-box;
+      -webkit-line-clamp: 4;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .ticker-tags { margin-top: 8px; font-size: 0.78rem; color: var(--muted); }
+    .ticker-empty { color: var(--muted); font-size: 0.85rem; }
+    .ticker-dots { display: flex; gap: 6px; margin-top: 14px; }
+    .ticker-dot {
+      width: 8px;
+      height: 8px;
+      padding: 0;
+      border-radius: 50%;
+      border: none;
+      background: var(--border-strong);
+      cursor: pointer;
+    }
+    .ticker-dot.active { background: var(--accent-text); }
+    @media (max-width: 1000px) { .ai-ticker { display: none; } }
+    @media (prefers-reduced-motion: reduce) {
+      .ticker-card { transition: none; }
+      .live-dot { animation: none; }
+    }
+    /* Large MAI wordmark above the package box; the katana stays in the top bar. */
+    .hero-title {
+      font-family: var(--mono);
+      font-size: 4rem;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      color: var(--brand-neon);
+      line-height: 1;
+      margin-bottom: 32px;
+    }
+    /* Decorative reed after Settings, in natural straw colours (not tinted by themes). */
+    .reed-art {
+      align-self: center;
+      flex: 0 1 65px;
+      min-width: 0;
+      height: 26px;
+      object-fit: contain;
+      object-position: left center;
+      margin-left: 6px;
+      pointer-events: none;
+      user-select: none;
+    }
+    .header-controls > :not(.reed-art):not(.cve-lookup) { flex-shrink: 0; }
+
+    /* Quick CVE lookup in the top bar; the result opens in a panel underneath. */
+    .cve-lookup { position: relative; flex: 0 0 auto; width: clamp(175px, 18vw, 320px); }
+    .cve-lookup-row { display: flex; }
+    .cve-lookup input {
+      padding: 7px 10px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+      min-width: 0;
+    }
+    .cve-lookup-btn {
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+      flex-shrink: 0;
+    }
+    .cve-lookup-panel {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 440px;
+      max-height: 70vh;
+      overflow-y: auto;
+      padding: 16px 18px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      z-index: 40;
+    }
+    .cve-lookup-panel[hidden] { display: none; }
+    .cve-lookup-panel .lookup-msg { color: var(--text-sec); font-size: 0.85rem; }
+    .cve-lookup-panel .lookup-close {
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+    .cve-lookup-panel .lookup-close:hover { color: var(--text); }
+    .lookup-desc { color: var(--text-sec); font-size: 0.85rem; line-height: 1.55; margin-top: 10px; }
+    .lookup-actions { display: flex; gap: 8px; margin-top: 14px; }
+    /* On narrow windows the revolver bars stay but the "5/5 requests" text hides (it's in the tooltip),
+       and the top bar's spacing tightens so everything fits on one line. */
+    @media (max-width: 1100px) {
+      #keyStatus { display: none; }
+      .header-inner { gap: 12px; padding: 0 16px; }
+      .nav-tab { padding: 0 7px; font-size: 0.92rem; }
+      .header-controls { gap: 6px; }
+      .katana-logo { width: 60px; height: 60px; }
+      .cve-lookup { width: 175px; }
+    }
+    @media (max-width: 1000px) { .reed-art { display: none; } }
+    .scan-window-label { display: none; grid-column: 3; grid-row: 1; justify-self: end; font-size: 0.9rem; color: var(--text-sec); }
+    body.scan-window .scan-window-label { display: block; }
+
+    .view { display: none; flex-direction: column; gap: 22px; }
     .view.active { display: flex; }
 
-    /* Buttons, text boxes and the little filter "chips" */
     .btn {
-      font-family: var(--mono);
-      font-size: 0.74rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      font-size: 0.82rem;
+      font-weight: 500;
       padding: 8px 14px;
       border: 1px solid var(--accent-hover);
       background: var(--accent);
@@ -231,58 +450,54 @@
       background: var(--bg-input);
       border: 1px solid var(--border);
       color: var(--text);
-      font-family: var(--mono);
-      font-size: 0.82rem;
+      font-family: var(--sans);
+      font-size: 0.86rem;
       padding: 8px 11px;
       outline: none;
     }
-    input::placeholder, textarea::placeholder { color: var(--muted); }
+    #componentsText { font-family: var(--mono); font-size: 0.82rem; }
+    input::placeholder, textarea::placeholder { color: var(--muted); opacity: 0.55; }
     input:focus, textarea:focus { border-color: var(--accent-text); }
     textarea {
       min-height: 76px;
       resize: vertical;
       margin-top: 10px;
-      scrollbar-color: #454b49 var(--bg-input);
+      scrollbar-color: var(--scroll-thumb) var(--bg-input);
       scrollbar-width: thin;
     }
     textarea::-webkit-scrollbar { width: 10px; height: 10px; }
     textarea::-webkit-scrollbar-track { background: var(--bg-input); }
-    textarea::-webkit-scrollbar-thumb { background: #454b49; }
-    textarea::-webkit-scrollbar-thumb:hover { background: #5a625e; }
+    textarea::-webkit-scrollbar-thumb { background: var(--scroll-thumb); }
+    textarea::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
     textarea::-webkit-scrollbar-corner { background: var(--bg-input); }
 
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 
-    /* Boxed panels (used on the Scanner and AI views) */
-    .panel {
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-    }
-    .panel-pad { padding: 16px 18px; }
+    /* Sections sit directly on the page; a thin rule separates them. */
+    .panel { background: transparent; }
+    .panel + .panel { border-top: 1px solid var(--border); padding-top: 18px; }
+    .panel-pad { padding: 14px 0 4px; }
 
     .sub-tabs {
       display: flex;
+      gap: 22px;
       border-bottom: 1px solid var(--border);
-      background: var(--bg-input);
     }
     .sub-tab {
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      padding: 9px 14px;
+      font-size: 0.86rem;
+      padding: 8px 0;
+      margin-bottom: -1px;
       background: transparent;
       border: none;
-      border-right: 1px solid var(--border);
+      border-bottom: 2px solid transparent;
       color: var(--muted);
       cursor: pointer;
     }
     .sub-tab:hover { color: var(--text); }
     .sub-tab.active {
-      background: var(--bg-surface);
-      color: var(--accent-text);
-      font-weight: 600;
+      color: var(--text);
+      border-bottom-color: var(--accent-text);
     }
 
     .file-box {
@@ -294,43 +509,19 @@
       color: var(--text-sec);
     }
 
-    /* The row of 4 number cards above the findings table (Components, CVEs, Critical/High, KEV) */
     .metrics-strip {
       display: flex;
-      align-items: center;
       flex-wrap: wrap;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-input);
-      min-height: 38px;
+      gap: 4px 22px;
+      margin: 4px 0 14px;
+      font-size: 0.88rem;
+      color: var(--text-sec);
     }
-    .metric-cell {
-      display: inline-flex;
-      align-items: baseline;
-      gap: 8px;
-      padding: 8px 18px;
-      border-right: 1px solid var(--border);
-      font-family: var(--mono);
-    }
-    .metric-k {
-      font-size: 0.68rem;
-      text-transform: uppercase;
-      letter-spacing: 0.07em;
-      color: var(--muted);
-    }
-    .metric-v { font-size: 0.96rem; font-weight: 700; color: var(--text); }
-    .metric-v.high { color: var(--high); }
-    .metric-v.crit { color: var(--crit); }
+    .metric-v { font-weight: 600; color: var(--text); margin-right: 4px; }
 
-    .sev-bar {
-      height: 3px;
-      background: var(--bg-canvas);
-      display: flex;
-      width: 100%;
-    }
 
     .toolbar {
-      padding: 10px 14px;
-      border-bottom: 1px solid var(--border);
+      padding: 12px 0;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -339,9 +530,7 @@
     }
 
     .chip {
-      font-family: var(--mono);
-      font-size: 0.7rem;
-      text-transform: uppercase;
+      font-size: 0.8rem;
       padding: 5px 10px;
       border: 1px solid var(--border);
       background: var(--bg-input);
@@ -355,71 +544,195 @@
       color: var(--accent-text);
       font-weight: 600;
     }
+    /* Severity filter buttons look like the NVD pills: faded until selected, then full colour with a ring. */
+    .chip.chip-sev {
+      border-radius: 999px;
+      border: none;
+      min-width: 82px;
+      font-size: 0.74rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      opacity: 0.75;
+    }
+    .chip.chip-sev:hover { opacity: 0.9; }
+    .chip.chip-sev.active { opacity: 1; font-weight: 600; box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 3px var(--text); }
+    .chip-sev[data-arg="CRITICAL"] { background: #000; color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28); }
+    .chip-sev[data-arg="CRITICAL"].active { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), 0 0 0 2px var(--bg-canvas), 0 0 0 3px var(--text); }
+    .chip-sev[data-arg="HIGH"] { background: var(--pill-high); color: var(--pill-high-text); }
+    .chip-sev[data-arg="MEDIUM"] { background: var(--pill-med); color: var(--pill-med-text); }
+    .chip-sev[data-arg="LOW"] { background: var(--pill-low); color: var(--pill-low-text); }
+    .chip-sev[data-arg="KEV"] { background: var(--pill-kev); color: var(--pill-kev-text); min-width: 0; }
     .chip.saved-chip.active {
       border-color: var(--med-bd);
       background: var(--med-bg);
       color: var(--med);
     }
 
-    /* Tables, plus the severity / KEV / tag badges shown inside them */
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
     th {
       text-align: left;
-      font-family: var(--mono);
-      font-size: 0.68rem;
+      font-size: 0.78rem;
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
       color: var(--muted);
       padding: 9px 12px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-input);
+      border-bottom: 1px solid var(--border-strong);
     }
+    th { white-space: nowrap; }
+    .th-sort {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+      background: none;
+      border: none;
+      padding: 0;
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+    .th-sort:hover, .th-sort.sorted { color: var(--text); }
+    .sort-arrow { opacity: 0.45; font-size: 0.85em; }
+    .th-sort.sorted .sort-arrow { opacity: 1; }
+    th:first-child, td:first-child { padding-left: 0; }
+    th:last-child, td:last-child { padding-right: 0; }
     td {
       padding: 10px 12px;
       border-bottom: 1px solid var(--border);
       vertical-align: top;
     }
     tbody tr:last-child td { border-bottom: none; }
-    tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    tbody tr:hover td { background: var(--row-hover); }
     tr.dismissed td { opacity: 0.36; text-decoration: line-through; }
 
     .badge {
-      font-family: var(--mono);
-      font-size: 0.66rem;
+      font-size: 0.74rem;
       font-weight: 600;
-      padding: 2px 6px;
-      border: 1px solid transparent;
+      padding: 2px 8px;
+      border: none;
       display: inline-block;
+      white-space: nowrap;
     }
+    /* Severity pills use NVD's colours so scores look the same as on nvd.nist.gov. */
+    .cvss-ver { display: inline-block; width: 30px; margin-right: 6px; font-style: italic; color: var(--text-sec); font-size: 0.8rem; }
+    .sev-pill {
+      display: inline-block;
+      min-width: 96px;
+      text-align: center;
+      font-size: 0.72rem;
+      font-weight: 500;
+      line-height: 1.5;
+      padding: 1px 8px;
+      border-radius: 999px;
+      color: #fff;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+    .sev-pill.b-CRITICAL { background: #000; color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28); }
+    .sev-pill.b-HIGH { background: var(--pill-high); color: var(--pill-high-text); }
+    .sev-pill.b-MEDIUM { background: var(--pill-med); color: var(--pill-med-text); }
+    .sev-pill.b-LOW { background: var(--pill-low); color: var(--pill-low-text); }
+    .sev-pill.b-NONE, .sev-pill.b-UNKNOWN { background: #6c757d; color: #fff; }
     .b-CRITICAL { color: var(--crit); background: var(--crit-bg); border-color: var(--crit-bd); }
     .b-HIGH { color: var(--high); background: var(--high-bg); border-color: var(--high-bd); }
     .b-MEDIUM { color: var(--med); background: var(--med-bg); border-color: var(--med-bd); }
     .b-LOW { color: var(--low); background: var(--low-bg); border-color: var(--low-bd); }
     .b-UNKNOWN { color: var(--muted); border-color: var(--border); }
-    .b-KEV { color: #fff; background: #a8283c; border-color: #a8283c; margin-top: 4px; }
+    .b-KEV { color: var(--pill-kev-text); background: var(--pill-kev); border-color: var(--pill-kev); margin-top: 4px; border-radius: 999px; font-size: 0.72rem; font-weight: 500; }
+
+    /* Colorblind themes change the severity colours too, not only the accent.
+       Red-green (deuteranopia/protanopia) uses the Okabe-Ito palette: blue, vermillion, orange, sky blue. */
+    :root[data-theme="cb-redgreen"] {
+      --pill-high: #d55e00;
+      --pill-high-text: #fff;
+      --pill-med: #e69f00;
+      --pill-med-text: #000;
+      --pill-low: #56b4e9;
+      --pill-low-text: #000;
+      --pill-kev: #cc79a7;
+      --pill-kev-text: #000;
+      --bg-subtle: #151a1d;
+      --border: #262c30;
+      --border-strong: #353f45;
+      --brand-neon: #56b4e9;
+      --logo-filter: hue-rotate(50deg) saturate(1.1);
+      --accent: #1c5d8c;
+      --accent-hover: #236fa6;
+      --accent-tint: rgba(86, 180, 233, 0.15);
+      --accent-text: #7cc4f0;
+      --crit: #e58fc4;
+      --crit-bg: rgba(204, 121, 167, 0.16);
+      --crit-bd: rgba(204, 121, 167, 0.4);
+      --high: #f08a4b;
+      --med: #f0c35a;
+      --low: #7cc4f0;
+    }
+
+    /* Blue-yellow (tritanopia): reds, pinks and cyan stay distinct, so it avoids blue against green. */
+    :root[data-theme="cb-blueyellow"] {
+      --pill-high: #c2185b;
+      --pill-high-text: #fff;
+      --pill-med: #f8bbd0;
+      --pill-med-text: #000;
+      --pill-low: #4dd0e1;
+      --pill-low-text: #000;
+      --pill-kev: #8b1a1a;
+      --pill-kev-text: #fff;
+      --bg-subtle: #1c1517;
+      --border: #2d2628;
+      --border-strong: #42363a;
+      --brand-neon: #ff4d6d;
+      --logo-filter: hue-rotate(200deg) saturate(1.3);
+      --accent: #8f2340;
+      --accent-hover: #a82b4c;
+      --accent-tint: rgba(255, 77, 109, 0.14);
+      --accent-text: #ff8fa3;
+      --crit: #ff6b6b;
+      --crit-bg: rgba(255, 107, 107, 0.14);
+      --crit-bd: rgba(255, 107, 107, 0.4);
+      --high: #f06292;
+      --med: #f8bbd0;
+      --low: #4dd0e1;
+    }
     .b-NEW { color: var(--accent-text); background: var(--accent-tint); border-color: var(--accent); margin-left: 5px; }
-    .b-TAG { color: var(--text-sec); background: var(--bg-subtle); border-color: var(--border); margin: 2px 4px 0 0; }
+    .b-TAG { color: var(--muted); background: none; border: none; padding: 0; margin: 3px 10px 0 0; font-weight: 500; }
 
     a.cve-link {
       color: var(--accent-text);
       font-family: var(--mono);
       font-weight: 600;
       text-decoration: none;
+      white-space: nowrap;
     }
     a.cve-link:hover { text-decoration: underline; }
 
-    .desc { color: var(--text-sec); font-size: 0.81rem; line-height: 1.48; max-width: 560px; }
+    /* Compact one-line result rows; clicking the description opens the full text. */
+    .row-compact td { padding-top: 8px; padding-bottom: 8px; white-space: nowrap; vertical-align: middle; }
+    .row-compact td.desc { white-space: normal; width: 100%; max-width: 0; cursor: pointer; }
+    th.col-desc { width: 100%; }
+    th.num, td.cell-num { text-align: right; }
+    .desc { color: var(--text); font-size: 0.84rem; line-height: 1.5; }
+    .desc-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .desc-more { display: none; color: var(--text-sec); font-size: 0.8rem; margin-top: 6px; }
+    tr.open td { vertical-align: top; }
+    tr.open .desc-line { white-space: normal; }
+    tr.open .desc-more { display: block; }
+    .detail-k { color: var(--muted); margin-right: 4px; }
+    .cisa-action { color: var(--crit); margin-top: 4px; }
+    .found-in { font-family: var(--mono); color: var(--accent-text); margin-bottom: 4px; }
+    .cell-mono { font-family: var(--mono); font-size: 0.8rem; font-weight: 400; color: var(--text-sec); }
+    .cell-muted { color: var(--muted); }
+    .cell-tags { font-size: 0.8rem; }
+    .row-compact .badge.b-KEV { margin-top: 0; }
+    .epss-num { font-family: var(--mono); font-size: 0.8rem; color: var(--text-sec); cursor: help; }
+    .epss-num.hot { color: var(--crit); font-weight: 600; }
 
     .row-btn {
       background: transparent;
       border: 1px solid var(--border);
       color: var(--text-sec);
-      padding: 4px 8px;
-      font-family: var(--mono);
-      font-size: 0.68rem;
-      text-transform: uppercase;
+      padding: 4px 9px;
+      font-size: 0.78rem;
       cursor: pointer;
       white-space: nowrap;
     }
@@ -460,9 +773,8 @@
     @keyframes sweep { 0% { transform: translateX(-100%); } 100% { transform: translateX(380%); } }
 
     .error-box { color: var(--crit); font-family: var(--mono); font-size: 0.78rem; margin-top: 8px; display: none; }
-    .empty { text-align: center; padding: 36px 16px; color: var(--muted); font-family: var(--mono); font-size: 0.8rem; }
+    .empty { text-align: center; padding: 36px 16px; color: var(--muted); font-size: 0.86rem; }
 
-    /* Plain pages without a box around them (Scan History and the Guide) */
     .flat-page {
       max-width: 960px;
       width: 100%;
@@ -473,18 +785,28 @@
       margin-bottom: 6px;
     }
     .flat-page h2 {
-      font-family: var(--mono);
-      font-size: 0.82rem;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--accent-text);
-      margin: 26px 0 10px;
+      font-size: 1.02rem;
+      font-weight: 600;
+      color: var(--text);
+      margin: 30px 0 8px;
     }
+    .flat-page ol { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+    .terms {
+      display: grid;
+      grid-template-columns: 130px 1fr;
+      font-size: 0.86rem;
+      line-height: 1.6;
+      margin-top: 6px;
+    }
+    .terms dt, .terms dd { padding: 9px 0; border-bottom: 1px solid var(--border); }
+    .terms dt { font-weight: 600; color: var(--text); }
+    .terms dd { color: var(--text-sec); }
     .flat-page p, .flat-page li {
       color: var(--text-sec);
       font-size: 0.86rem;
       line-height: 1.65;
     }
+    .flat-page p + p, .flat-page div + p { margin-top: 10px; }
     .flat-page ul { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
     .flat-page hr { border: none; border-top: 1px solid var(--border); margin: 24px 0; }
     .flat-page code {
@@ -519,7 +841,7 @@
 
     .scale-row {
       display: grid;
-      grid-template-columns: 100px 85px 1fr;
+      grid-template-columns: 110px 90px 1fr;
       gap: 12px;
       padding: 8px 0;
       border-bottom: 1px solid var(--border);
@@ -527,8 +849,6 @@
       align-items: center;
     }
 
-    /* Pop-ups ("modals": Settings and the confirm dialog) and the toast message at the bottom.
-       A modal is hidden until app.js adds the "open" class. */
     .modal-bg {
       position: fixed;
       inset: 0;
@@ -573,8 +893,6 @@
     }
     .toast.show { display: block; }
 
-    /* Search boxes with a × inside on the right. The × is hidden (via the hidden attribute)
-       until there's text; syncSearchClear() in app.js switches it. */
     .search-wrap { position: relative; display: inline-block; }
     .search-wrap input { padding-right: 30px; }
     .search-clear {
@@ -592,20 +910,17 @@
     }
     .search-clear:hover { color: var(--text); }
     .search-clear[hidden] { display: none; }
+    /* Same × in the top-right corner of the package box. */
+    .textarea-wrap { position: relative; }
+    .textarea-wrap textarea { padding-right: 30px; }
+    .textarea-wrap .search-clear { top: 18px; transform: none; }
 
-    /* The small "EPSS 12.3%" line under the CVSS score in the AI table. "hot" = 10% or more. */
-    .epss { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); margin-top: 3px; cursor: help; }
-    .epss.hot { color: var(--crit); font-weight: 600; }
 
-    /* The two "Sort:" dropdowns (findings and AI feed) */
     .sort-select {
       background: var(--bg-input);
       border: 1px solid var(--border);
       color: var(--text-sec);
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
+      font-size: 0.8rem;
       padding: 7px 8px;
       outline: none;
       cursor: pointer;
@@ -614,8 +929,6 @@
     .sort-select:focus { border-color: var(--accent-text); }
     .sort-select option { background: var(--bg-surface); color: var(--text); text-transform: none; }
 
-    /* The square × buttons that remove one row, and the red-on-hover style for
-       "danger" buttons like Clear history / Clear all saved */
     .row-x {
       font-size: 0.9rem;
       line-height: 1;
@@ -627,14 +940,13 @@
   </style>
 </head>
 <body>
-  <!-- Top bar. To add or rename a view tab: change the buttons here AND both maps in
-       switchView() in app.js, and give the new view a matching id further down. -->
+  <!-- Top bar: logo, view tabs and the NVD rate limit gauge. -->
   <header>
     <div class="header-inner">
       <div class="brand">
         <img src="/static/katana.webp" alt="MAI Katana Emblem" class="katana-logo" />
-        <div class="brand-title">MAI</div>
       </div>
+      <div id="scanWindowLabel" class="scan-window-label"></div>
 
       <nav>
         <button id="navScanner" class="nav-tab active" data-action="switchView" data-arg="scanner">Scanner</button>
@@ -644,90 +956,110 @@
         <button id="navHistory" class="nav-tab" data-action="switchView" data-arg="history">
           Scan History <span id="navHistCount" class="tab-count">0</span>
         </button>
-        <button id="navGuide" class="nav-tab" data-action="switchView" data-arg="guide">What is a CVE &amp; CVSS?</button>
+        <button id="navGuide" class="nav-tab" data-action="switchView" data-arg="guide">Guide</button>
       </nav>
 
       <div class="header-controls">
+        <div class="cve-lookup">
+          <div class="cve-lookup-row">
+            <input id="cveLookupInput" type="text" placeholder="CVE ID" aria-label="Look up a CVE ID"
+              autocomplete="off" spellcheck="false" maxlength="24" />
+            <button type="button" class="btn cve-lookup-btn" data-action="lookupCve">Search</button>
+          </div>
+          <div id="cveLookupPanel" class="cve-lookup-panel" role="dialog" aria-label="CVE lookup result" hidden></div>
+        </div>
         <div class="quota-box" title="NIST NVD rolling 30-second request quota">
           <div id="chambers" class="chambers"></div>
-          <span id="keyStatus">NVD 5/5 · 30s</span>
+          <span id="keyStatus">5/5 requests</span>
         </div>
-        <button id="offlineBtn" class="btn btn-ghost" data-action="toggleOffline">Offline Cache: OFF</button>
+        <button id="offlineBtn" class="btn btn-ghost" data-action="toggleOffline" aria-pressed="false" title="Use only saved results and never contact NIST">Offline mode</button>
         <button class="btn btn-ghost" data-action="openSettings">Settings</button>
+        <img src="/static/reed.webp" alt="" aria-hidden="true" class="reed-art" />
       </div>
     </div>
   </header>
 
   <main>
-    <!-- ==================== 1. SCANNER ==================== -->
-    <!-- Top box: type my stack OR upload a dependency file, then Scan.
-         Bottom box: number cards, toolbar (filters, Focused Lens, Diff, sort, search, exports)
-         and the findings table. In app.js: switchInputTab() + runScan() send the scan,
-         renderScan() + renderTable() draw the results. -->
+    <!-- Scanner view -->
     <div id="viewScanner" class="view active">
-      <section class="panel">
-        <div class="sub-tabs">
-          <button id="tabManual" class="sub-tab active" data-action="switchInputTab" data-arg="manual">Manual Stack / Versions</button>
-          <button id="tabFile" class="sub-tab" data-action="switchInputTab" data-arg="file">Dependency File Upload</button>
-        </div>
-        <div class="panel-pad">
-          <div class="row" style="flex-wrap: nowrap;">
-            <input id="targetName" type="text" placeholder="Target or project name (e.g. Portfolio API or In-Scope Target)" />
-            <button id="scanBtn" class="btn" style="white-space: nowrap;" data-action="runScan">Run Scan</button>
+      <section id="scanInputPanel" class="panel">
+        <div class="scan-input">
+          <div class="hero-title">MAI</div>
+          <div class="sub-tabs">
+            <button id="tabManual" class="sub-tab active" data-action="switchInputTab" data-arg="manual">Type packages</button>
+            <button id="tabFile" class="sub-tab" data-action="switchInputTab" data-arg="file">Upload a file</button>
           </div>
-
-          <div id="manualPane">
-            <textarea id="componentsText" placeholder="One software and version per line (Ctrl+Enter to scan):&#10;nginx 1.24.0&#10;openssl 3.0.1&#10;django==4.2.1"></textarea>
-          </div>
-
-          <div id="filePane" style="display:none;">
-            <div class="file-box">
-              <div style="margin-bottom:8px;">Supported manifests: <strong>requirements.txt</strong>, <strong>package.json</strong>, <strong>go.mod</strong>, or plain <strong>.txt</strong></div>
-              <input id="fileInput" type="file" accept=".txt,.json,.mod" />
+          <div class="panel-pad">
+            <div class="row" style="flex-wrap: nowrap;">
+              <input id="targetName" type="text" placeholder="Project name (optional)" />
+              <button id="scanBtn" class="btn" style="white-space: nowrap;" data-action="runScan">Run scan</button>
             </div>
-          </div>
 
-          <div id="loader" class="loader"></div>
-          <div id="errorBox" class="error-box"></div>
+            <div id="manualPane">
+              <div class="textarea-wrap">
+                <textarea id="componentsText" placeholder="One package and version per line&#10;nginx 1.24.0&#10;django 4.2.1"></textarea>
+                <button class="search-clear" type="button" data-action="clearSearch" data-arg="componentsText" title="Clear packages" aria-label="Clear packages" hidden>×</button>
+              </div>
+            </div>
+
+            <div id="filePane" style="display:none;">
+              <div class="file-box">
+                <div style="margin-bottom:8px;">Choose a dependency file (up to 5 MB):</div>
+                <input id="fileInput" type="file" />
+              </div>
+            </div>
+
+            <div id="loader" class="loader"></div>
+            <div id="errorBox" class="error-box"></div>
+          </div>
         </div>
+
+        <aside id="aiTicker" class="ai-ticker" aria-label="Latest AI CVEs">
+          <div class="ticker-head">
+            <span class="ticker-title">Latest AI CVEs</span>
+            <span class="ticker-live"><span class="live-dot"></span>Live</span>
+            <button type="button" class="ticker-all" data-action="switchView" data-arg="ai">View all</button>
+          </div>
+          <div id="tickerCard" class="ticker-card"><div class="ticker-empty">Loading AI CVEs from NIST NVD…</div></div>
+          <div id="tickerDots" class="ticker-dots"></div>
+        </aside>
       </section>
 
-      <!-- Results: number cards + toolbar + findings table, all in one box -->
       <section class="panel">
         <div class="metrics-strip">
-          <div class="metric-cell"><span class="metric-k">Components</span><span id="kpiComp" class="metric-v">0</span></div>
-          <div class="metric-cell"><span class="metric-k">Active CVEs</span><span id="kpiTotal" class="metric-v">0</span></div>
-          <div class="metric-cell"><span class="metric-k">Critical / High</span><span id="kpiCritHigh" class="metric-v high">0</span></div>
-          <div class="metric-cell"><span class="metric-k">CISA KEV</span><span id="kpiKev" class="metric-v crit">0</span></div>
+          <span><span id="kpiComp" class="metric-v">0</span>components</span>
+          <span><span id="kpiTotal" class="metric-v">0</span>active CVEs</span>
+          <span><span id="kpiCritHigh" class="metric-v">0</span>critical or high</span>
+          <span><span id="kpiKev" class="metric-v">0</span>in CISA KEV</span>
         </div>
-        <div id="sevBar" class="sev-bar"></div>
 
         <div class="toolbar">
           <div class="row" style="gap:5px;">
-            <button class="chip active" data-action="setFilter" data-arg="ALL">ALL</button>
-            <button class="chip" data-action="setFilter" data-arg="CRITICAL">CRITICAL</button>
-            <button class="chip" data-action="setFilter" data-arg="HIGH">HIGH</button>
-            <button class="chip" data-action="setFilter" data-arg="MEDIUM">MEDIUM</button>
-            <button class="chip" data-action="setFilter" data-arg="KEV">KEV</button>
-            <button id="lensBtn" class="btn btn-ghost" data-action="toggleLens" title="Show only CISA KEV and CVSS >= 7.0">Focused Lens: OFF</button>
-            <button id="diffBtn" class="btn btn-ghost" disabled data-action="toggleDiff">Diff vs Prev</button>
+            <button class="chip active" data-action="setFilter" data-arg="ALL">All</button>
+            <button class="chip chip-sev" data-action="setFilter" data-arg="CRITICAL">Critical</button>
+            <button class="chip chip-sev" data-action="setFilter" data-arg="HIGH">High</button>
+            <button class="chip chip-sev" data-action="setFilter" data-arg="MEDIUM">Medium</button>
+            <button class="chip chip-sev" data-action="setFilter" data-arg="LOW">Low</button>
+            <button class="chip chip-sev" data-action="setFilter" data-arg="KEV">KEV</button>
+            <button id="lensBtn" class="btn btn-ghost" data-action="toggleLens" title="Show only CISA KEV and CVSS >= 7.0">High risk only</button>
+            <button id="diffBtn" class="btn btn-ghost" disabled data-action="toggleDiff">New since last scan</button>
           </div>
           <div class="row" style="gap:6px;">
-            <!-- Option values must match SORTERS in app.js and FindingSort in server.py -->
+            <!-- Option values must match SORTERS in app.js and FindingSort in server.py. -->
             <select id="findingSort" class="sort-select" title="Sort findings" aria-label="Sort findings">
               <option value="risk">Sort: Highest risk</option>
               <option value="newest">Sort: Newest first</option>
               <option value="oldest">Sort: Oldest first</option>
-              <option value="score_desc">Sort: CVSS high → low</option>
-              <option value="score_asc">Sort: CVSS low → high</option>
-              <option value="component">Sort: Component A → Z</option>
+              <option value="score_desc">Sort: Highest CVSS</option>
+              <option value="score_asc">Sort: Lowest CVSS</option>
+              <option value="component">Sort: Component name</option>
             </select>
             <div class="search-wrap" style="width:230px;">
-              <input id="searchBox" type="text" placeholder="Press / to filter CVE or package..." />
+              <input id="searchBox" type="text" placeholder="Search" />
               <button class="search-clear" type="button" data-action="clearSearch" data-arg="searchBox" title="Clear search" aria-label="Clear search" hidden>×</button>
             </div>
-            <button id="copyBountyBtn" class="btn btn-ghost" disabled data-action="copyBountySummary">Copy MD</button>
-            <button id="exportMdBtn" class="btn btn-ghost" disabled data-action="exportReport" data-arg="md">Export MD</button>
+            <button id="copyBountyBtn" class="btn btn-ghost" disabled data-action="copyBountySummary">Copy summary</button>
+            <button id="exportMdBtn" class="btn btn-ghost" disabled data-action="exportReport" data-arg="md">Export Markdown</button>
             <button id="exportCsvBtn" class="btn btn-ghost" disabled data-action="exportReport" data-arg="csv">Export CSV</button>
           </div>
         </div>
@@ -736,13 +1068,13 @@
           <table>
             <thead>
               <tr>
+                <th>CVE</th>
+                <th class="col-desc">Description</th>
                 <th>Component</th>
-                <th>CVE / CWE</th>
-                <th>Severity</th>
-                <th>CVSS</th>
+                <th>KEV</th>
                 <th>Published</th>
-                <th>Description</th>
-                <th>Triage</th>
+                <th class="num">Severity</th>
+                <th></th>
               </tr>
             </thead>
             <tbody id="findingsBody">
@@ -753,22 +1085,18 @@
       </section>
     </div>
 
-    <!-- ==================== 2. LATEST AI CVES ==================== -->
-    <!-- The newest AI-related CVEs from NIST (with EPSS exploit likelihood from FIRST.org),
-         plus my Saved watchlist (the SAVED chip).
-         In app.js: loadAiFeed() fetches, setAiFilter() handles the chips, renderAiTable()
-         draws the rows and paging, hideAiCve()/removeSavedAi() handle the × buttons. -->
+    <!-- Latest AI CVEs view -->
     <div id="viewAi" class="view">
       <div class="between">
         <div>
-          <span style="font-family:var(--mono); font-size:0.74rem; color:var(--muted); text-transform:uppercase;" id="aiMetaStatus">
-            Pulling recent AI CVEs from NIST NVD…
+          <span style="font-size:0.8rem; color:var(--muted);" id="aiMetaStatus">
+            Loading recent AI CVEs from NIST...
           </span>
         </div>
         <div class="row">
           <button id="aiClearHiddenBtn" class="btn btn-ghost" style="display:none;" data-action="clearHiddenAi" title="Show CVEs you removed from the feed again">Clear hidden (0)</button>
           <button id="aiRefreshBtn" class="btn" data-action="refreshAiFeed">Update from NIST</button>
-          <button id="aiExportSavedBtn" class="btn btn-ghost" style="display:none;" data-action="exportSavedAiMd">Export Saved MD</button>
+          <button id="aiExportSavedBtn" class="btn btn-ghost" style="display:none;" data-action="exportSavedAiMd">Export saved</button>
           <button id="aiClearSavedBtn" class="btn btn-ghost danger" style="display:none;" data-action="clearSavedAi">Clear all saved</button>
         </div>
       </div>
@@ -776,25 +1104,28 @@
       <section class="panel">
         <div class="toolbar">
           <div class="row" style="gap:5px;">
-            <button class="chip ai-chip active" data-action="setAiFilter" data-arg="ALL">ALL AI</button>
-            <button class="chip ai-chip" data-action="setAiFilter" data-arg="LLM / AGENTS">LLM / AGENTS</button>
+            <button class="chip ai-chip active" data-action="setAiFilter" data-arg="ALL">All</button>
+            <button class="chip ai-chip" data-action="setAiFilter" data-arg="LLM / AGENTS">LLMs and agents</button>
             <button class="chip ai-chip" data-action="setAiFilter" data-arg="MCP">MCP</button>
-            <button class="chip ai-chip" data-action="setAiFilter" data-arg="INFERENCE">INFERENCE</button>
-            <button class="chip ai-chip" data-action="setAiFilter" data-arg="CRITICAL_KEV">CRITICAL &amp; KEV</button>
-            <button id="aiSavedTabBtn" class="chip ai-chip saved-chip" data-action="setAiFilter" data-arg="SAVED">SAVED (0)</button>
+            <button class="chip ai-chip" data-action="setAiFilter" data-arg="INFERENCE">Inference</button>
+            <button class="chip ai-chip" data-action="setAiFilter" data-arg="CRITICAL_KEV">Critical or KEV</button>
+            <button id="aiSavedTabBtn" class="chip ai-chip saved-chip" data-action="setAiFilter" data-arg="SAVED">Saved (0)</button>
           </div>
           <div class="row" style="gap:6px;">
-            <!-- Option values must match SORTERS in app.js and AiSort in server.py -->
+            <!-- Option values must match SORTERS in app.js and AiSort in server.py. -->
             <select id="aiSort" class="sort-select" title="Sort AI CVEs" aria-label="Sort AI CVEs">
               <option value="newest">Sort: Newest first</option>
               <option value="oldest">Sort: Oldest first</option>
-              <option value="score_desc">Sort: CVSS high → low</option>
-              <option value="score_asc">Sort: CVSS low → high</option>
+              <option value="score_desc">Sort: Highest CVSS</option>
+              <option value="score_asc">Sort: Lowest CVSS</option>
               <option value="kev">Sort: CISA KEV first</option>
               <option value="epss">Sort: Most likely exploited (EPSS)</option>
+              <option value="epss_asc">Sort: Least likely exploited (EPSS)</option>
+              <option value="id_desc">Sort: CVE ID, newest first</option>
+              <option value="id_asc">Sort: CVE ID, oldest first</option>
             </select>
             <div class="search-wrap" style="width:250px;">
-              <input id="aiSearchBox" type="text" placeholder="Filter AI CVEs, framework, CWE..." />
+              <input id="aiSearchBox" type="text" placeholder="Search" />
               <button class="search-clear" type="button" data-action="clearSearch" data-arg="aiSearchBox" title="Clear search" aria-label="Clear search" hidden>×</button>
             </div>
           </div>
@@ -807,16 +1138,18 @@
           <table>
             <thead>
               <tr>
-                <th>CVE / Tags</th>
-                <th>Severity</th>
-                <th title="CVSS = how bad it would be. EPSS = chance it gets exploited in the next 30 days.">CVSS / EPSS</th>
-                <th>Published</th>
-                <th>Description &amp; Notes</th>
-                <th>Watchlist</th>
+                <th><button type="button" class="th-sort" data-action="sortAiByColumn" data-arg="id">CVE <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+                <th class="col-desc">Description</th>
+                <th>Tags</th>
+                <th>KEV</th>
+                <th><button type="button" class="th-sort" data-action="sortAiByColumn" data-arg="published">Published <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+                <th class="num" title="Chance it gets exploited in the next 30 days (FIRST.org)"><button type="button" class="th-sort" data-action="sortAiByColumn" data-arg="epss">EPSS <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+                <th class="num"><button type="button" class="th-sort" data-action="sortAiByColumn" data-arg="score">Severity <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+                <th></th>
               </tr>
             </thead>
             <tbody id="aiTableBody">
-              <tr><td colspan="6" class="empty">Loading AI CVEs from NIST NVD…</td></tr>
+              <tr><td colspan="8" class="empty">Loading AI CVEs from NIST NVD…</td></tr>
             </tbody>
           </table>
         </div>
@@ -824,35 +1157,34 @@
         <div id="aiPager" class="pager">
           <span id="aiPageInfo">Showing 0 of 0</span>
           <div class="row" style="gap:6px;">
-            <button id="aiPrevBtn" class="btn btn-ghost" disabled data-action="changeAiPage" data-arg="-1">← Prev 50</button>
-            <button id="aiNextBtn" class="btn btn-ghost" disabled data-action="changeAiPage" data-arg="1">Next 50 →</button>
+            <button id="aiPrevBtn" class="btn btn-ghost" disabled data-action="changeAiPage" data-arg="-1">Previous</button>
+            <button id="aiNextBtn" class="btn btn-ghost" disabled data-action="changeAiPage" data-arg="1">Next</button>
           </div>
         </div>
       </section>
     </div>
 
-    <!-- ==================== 3. SCAN HISTORY ==================== -->
-    <!-- Every saved scan. Rows are drawn by loadHistory() in app.js (Open / × per row). -->
+    <!-- Scan History view -->
     <div id="viewHistory" class="view">
       <div class="flat-page" style="max-width:100%;">
         <div class="between">
           <h1>Scan History</h1>
           <button id="clearHistoryBtn" class="btn btn-ghost danger" data-action="clearHistory" disabled>Clear history</button>
         </div>
-        <p style="margin-bottom:18px;">Stored only on this computer in an encrypted database (<code>%USERPROFILE%\.mai-scanner\mai.db</code>). Select any past audit to reopen it in the Scanner workspace.</p>
+        <p style="margin-bottom:18px;">Stored only on this computer in an encrypted database (<code>%USERPROFILE%\.mai-scanner\mai.db</code>). Open shows a scan in its own window.</p>
         <div class="table-wrap">
           <table class="history-flat-table">
             <thead>
               <tr>
                 <th>ID</th>
-                <th>Target</th>
+                <th>Project</th>
                 <th>Source</th>
-                <th>Components</th>
-                <th>Total CVEs</th>
-                <th>Critical / High</th>
-                <th>CISA KEV</th>
+                <th class="num">Components</th>
+                <th class="num">CVEs</th>
+                <th class="num">Critical / High</th>
+                <th class="num">KEV</th>
                 <th>Date</th>
-                <th>Actions</th>
+                <th></th>
               </tr>
             </thead>
             <tbody id="historyBody">
@@ -863,86 +1195,95 @@
       </div>
     </div>
 
-    <!-- ==================== 4. GUIDE: WHAT IS A CVE & CVSS? ==================== -->
-    <!-- Mostly plain explanation text. The CVE ID decoder box is run by decodeCveId() in app.js. -->
+    <!-- Guide view: CVE and CVSS explainer, plus the CVE ID decoder. -->
     <div id="viewGuide" class="view">
       <div class="flat-page">
-        <h1>What is a CVE &amp; CVSS?</h1>
-        <p>A plain-English reference for reading MAI scan results, prioritizing exploitable risk, and writing accurate bug bounty reports.</p>
+        <h1>Guide</h1>
 
-        <h2>1. What is a CVE?</h2>
+        <h2>What is a CVE?</h2>
         <p>
-          <strong>CVE</strong> stands for <strong>Common Vulnerabilities and Exposures</strong>. It is a globally unique public identifier assigned to a single disclosed cybersecurity flaw so developers, researchers, and security tools all refer to the exact same bug. Every CVE is issued by an authorized <em>CVE Numbering Authority (CNA)</em> (such as GitHub, Microsoft, Apache, or Red Hat) under the MITRE/CISA CVE Program.
+          A CVE (Common Vulnerabilities and Exposures) ID is a public name for one known security flaw, so developers, researchers and security tools all mean the same bug. CVE IDs are issued by CVE Numbering Authorities such as GitHub, Microsoft, Apache and Red Hat, under the CVE Program run by MITRE and CISA.
         </p>
 
-        <h2>2. Interactive CVE ID Decoder</h2>
-        <p>Type any CVE ID below to inspect what each part means:</p>
-        <div class="decoder-row">
-          <input id="cveDecodeInput" type="text" value="CVE-2021-44228" />
-          <a id="decodeNvdLink" href="https://nvd.nist.gov/vuln/detail/CVE-2021-44228" target="_blank" rel="noopener" class="btn btn-ghost" style="text-decoration:none; white-space:nowrap;">NVD ↗</a>
-          <a id="decodeOrgLink" href="https://www.cve.org/CVERecord?id=CVE-2021-44228" target="_blank" rel="noopener" class="btn btn-ghost" style="text-decoration:none; white-space:nowrap;">CVE.org ↗</a>
-        </div>
-        <div id="anatomyLine" class="anatomy-line"></div>
-        <p id="decodeNote" style="font-family:var(--mono); font-size:0.78rem;"></p>
-
-        <hr />
-
-        <h2>3. What is CVSS? (0.0 – 10.0 Severity Scale)</h2>
+        <h2>What is CVSS?</h2>
         <p style="margin-bottom:10px;">
-          <strong>CVSS</strong> (<strong>Common Vulnerability Scoring System</strong>) is a standardized 0.0–10.0 score estimating how severe a vulnerability is based on attack vector (network vs. local), privileges required, user interaction, and impact on confidentiality, integrity, and availability. MAI reads CVSS v4.0 first, falling back to v3.1, v3.0, or v2.0.
+          CVSS (Common Vulnerability Scoring System) rates how severe a vulnerability is, from 0.0 to 10.0. It looks at how an attacker can reach it (over the network or only locally), what access they need, whether a user has to do something, and how much damage it can do. MAI uses CVSS v4.0 when NIST has it, then v3.1, v3.0 or v2.0.
         </p>
         <div class="scale-row">
-          <div><span class="badge b-CRITICAL">CRITICAL</span></div>
-          <div style="font-family:var(--mono); color:var(--crit);">9.0 – 10.0</div>
-          <div style="color:var(--text-sec);">Usually remote, unauthenticated full takeover (e.g., Remote Code Execution). Patch immediately.</div>
+          <div><span class="badge sev-pill b-CRITICAL">Critical</span></div>
+          <div>9.0 to 10.0</div>
+          <div style="color:var(--text-sec);">Usually a remote takeover with no login needed, such as remote code execution. Patch right away.</div>
         </div>
         <div class="scale-row">
-          <div><span class="badge b-HIGH">HIGH</span></div>
-          <div style="font-family:var(--mono); color:var(--high);">7.0 – 8.9</div>
-          <div style="color:var(--text-sec);">Major data exposure, privilege escalation, or RCE with mild preconditions.</div>
+          <div><span class="badge sev-pill b-HIGH">High</span></div>
+          <div>7.0 to 8.9</div>
+          <div style="color:var(--text-sec);">Serious data exposure, privilege escalation, or code execution that needs some setup.</div>
         </div>
         <div class="scale-row">
-          <div><span class="badge b-MEDIUM">MEDIUM</span></div>
-          <div style="font-family:var(--mono); color:var(--med);">4.0 – 6.9</div>
-          <div style="color:var(--text-sec);">Partial impact, harder attack path, or limited disclosure (e.g., reflected XSS, local DoS).</div>
+          <div><span class="badge sev-pill b-MEDIUM">Medium</span></div>
+          <div>4.0 to 6.9</div>
+          <div style="color:var(--text-sec);">Partial impact or a harder attack, such as reflected XSS or a local crash.</div>
         </div>
         <div class="scale-row">
-          <div><span class="badge b-LOW">LOW</span></div>
-          <div style="font-family:var(--mono); color:var(--low);">0.1 – 3.9</div>
+          <div><span class="badge sev-pill b-LOW">Low</span></div>
+          <div>0.1 to 3.9</div>
           <div style="color:var(--text-sec);">Minimal impact or requires rare, high-privilege access.</div>
         </div>
 
-        <hr />
+        <h2>Before you report a finding</h2>
+        <ol>
+          <li>Check the exact affected versions on NVD. MAI matches by keyword, so it can turn up CVEs for nearby versions that don't apply to you.</li>
+          <li>Don't judge a CVE by its number. The number is only the order it was assigned in; CVSS and CISA KEV tell you how serious it is.</li>
+          <li>The year in the ID is when the CVE was assigned, not when the bug was written.</li>
+          <li>Dismiss false positives. They move to the bottom of the list and are left out of exports.</li>
+        </ol>
 
-        <h2>4. Key Acronyms Inside MAI</h2>
-        <ul>
-          <li><strong>NIST NVD (National Vulnerability Database):</strong> The U.S. government database maintained by NIST that enriches raw CVE records with CVSS scores, CWE types, and CPE version ranges. MAI pulls live data directly from NVD API 2.0.</li>
-          <li><strong>CWE (Common Weakness Enumeration):</strong> The <em>class</em> of flaw (for example, <code>CWE-89</code> = SQL Injection, <code>CWE-79</code> = XSS). A CVE is one specific real-world instance of a CWE.</li>
-          <li><strong>CISA KEV (Known Exploited Vulnerabilities):</strong> A catalog maintained by CISA listing CVEs confirmed to be actively exploited by real attackers. Always prioritize rows with a crimson <strong>CISA KEV</strong> badge.</li>
-          <li><strong>EPSS (Exploit Prediction Scoring System):</strong> A daily score from FIRST.org estimating the chance a CVE will be exploited in the next 30 days. CVSS tells you how bad a flaw would be; EPSS tells you how likely it is to actually be used. MAI shows it in the Latest AI CVEs tab, and scores of 10% or more are highlighted.</li>
-          <li><strong>CPE (Common Platform Enumeration):</strong> Standardized software identifiers (e.g., <code>cpe:2.3:a:openssl:openssl:3.0.1</code>) used to match CVEs to affected versions.</li>
-          <li><strong>NVD Quota &amp; Offline Cache:</strong> NIST limits public users to 5 requests per 30 seconds (50/30s with a free key). MAI caches every query locally for 24 hours; turning on <strong>Offline Cache</strong> runs scans with zero outbound network traffic.</li>
-        </ul>
+        <h2>Reading a CVE ID</h2>
+        <p>Type a CVE ID to see what each part means.</p>
+        <div class="decoder-row">
+          <input id="cveDecodeInput" type="text" value="CVE-2021-44228" />
+          <a id="decodeNvdLink" href="https://nvd.nist.gov/vuln/detail/CVE-2021-44228" target="_blank" rel="noopener" class="btn btn-ghost" style="text-decoration:none; white-space:nowrap;">Open on NVD</a>
+          <a id="decodeOrgLink" href="https://www.cve.org/CVERecord?id=CVE-2021-44228" target="_blank" rel="noopener" class="btn btn-ghost" style="text-decoration:none; white-space:nowrap;">Open on CVE.org</a>
+        </div>
+        <div id="anatomyLine" class="anatomy-line"></div>
+        <p id="decodeNote" style="font-size:0.82rem;"></p>
 
-        <hr />
+        <h2>Reading your results</h2>
+        <p>Severity uses the same colours as nvd.nist.gov, with the CVSS version in front.</p>
+        <div style="display:flex; flex-wrap:wrap; gap:6px 18px; margin:10px 0 12px;">
+          <span><span class="cvss-ver">V3.1</span><span class="badge sev-pill b-CRITICAL">9.8 Critical</span></span>
+          <span><span class="cvss-ver">V3.1</span><span class="badge sev-pill b-HIGH">7.5 High</span></span>
+          <span><span class="cvss-ver">V3.1</span><span class="badge sev-pill b-MEDIUM">5.3 Medium</span></span>
+          <span><span class="cvss-ver">V3.1</span><span class="badge sev-pill b-LOW">3.1 Low</span></span>
+        </div>
+        <p>
+          A red <span class="badge b-KEV" style="margin-top:0;">KEV</span> label means it's on CISA's list of vulnerabilities being exploited right now. Start with those.
+          Click any description to see the full text, the weakness type and what CISA recommends.
+          The coloured buttons above your results show only that severity, or only KEV findings.
+        </p>
 
-        <h2>5. Common Myths &amp; Bug Bounty Checklist</h2>
-        <ul>
-          <li><strong>The CVE number does not indicate severity</strong> — it is only an assignment sequence number. Always check CVSS and CISA KEV.</li>
-          <li><strong>The year is when the CVE was assigned</strong>, not when the bug was originally written.</li>
-          <li><strong>Always verify exact affected versions</strong> on NVD before reporting — keyword matching can surface neighboring versions.</li>
-          <li><strong>Use Dismiss on false positives</strong> so they drop out of Active CVEs and are automatically excluded from Markdown/CSV exports.</li>
-        </ul>
+        <h2>Terms</h2>
+        <dl class="terms">
+          <dt>NVD</dt>
+          <dd>The National Vulnerability Database, run by NIST. It adds CVSS scores, weakness types and affected versions to CVE records. MAI gets its data from the NVD API.</dd>
+          <dt>CWE</dt>
+          <dd>Common Weakness Enumeration: the type of flaw, such as <code>CWE-89</code> (SQL injection) or <code>CWE-79</code> (cross-site scripting). A CVE is one real case of a CWE.</dd>
+          <dt>CISA KEV</dt>
+          <dd>CISA's list of Known Exploited Vulnerabilities: CVEs that attackers are confirmed to be using.</dd>
+          <dt>EPSS</dt>
+          <dd>A daily score from FIRST.org for how likely a CVE is to be exploited in the next 30 days. CVSS says how bad a flaw would be; EPSS says how likely it is to be used. MAI shows it in the Latest AI CVEs tab and highlights scores of 10% or more.</dd>
+          <dt>Request limit</dt>
+          <dd>NIST allows 5 requests every 30 seconds, or 50 with a free API key. MAI keeps every lookup for 24 hours, and Offline mode scans without contacting NIST.</dd>
+        </dl>
       </div>
     </div>
 
   </main>
 
-  <!-- Settings pop-up: NVD API key, Grade Labels switch, Clear Cache.
-       Opened/closed by openSettings()/closeSettings() in app.js. -->
+  <!-- Settings dialog -->
   <div id="settingsModal" class="modal-bg">
     <div class="modal">
-      <div style="font-family:var(--mono); font-size:0.78rem; text-transform:uppercase; margin-bottom:10px;">MAI Settings &amp; NIST NVD Key</div>
+      <div style="font-size:1rem; font-weight:600; margin-bottom:10px;">Settings</div>
       <p style="font-size:0.81rem; color:var(--text-sec); margin-bottom:12px;">
         Add a free NIST NVD API key (nvd.nist.gov) to boost quota from 5 to 50 requests per 30 seconds. Your key is stored in Windows Credential Manager, never in the database, and only the last 4 characters are ever shown. All local MAI data is encrypted.
       </p>
@@ -956,21 +1297,38 @@
         <input id="gradeToggle" type="checkbox" />
       </label>
 
+      <label class="check-row">
+        <div>
+          <div style="font-weight:500;">Theme</div>
+          <div style="font-size:0.72rem; color:var(--muted);">Colours for the whole dashboard</div>
+        </div>
+        <!-- Option values must match THEMES in app.js and Theme in server.py. -->
+        <select id="themeSelect" class="sort-select" aria-label="Theme">
+          <option value="default">Default</option>
+          <option value="dark">Dark</option>
+          <option value="pink">Neon Pink</option>
+          <option value="blue">Electric Blue</option>
+          <option value="violet">Violet</option>
+          <option value="amber">Amber</option>
+          <option value="cb-redgreen">Colorblind (red-green)</option>
+          <option value="cb-blueyellow">Colorblind (blue-yellow)</option>
+        </select>
+      </label>
+
       <div class="between" style="margin-top:16px;">
-        <button class="btn btn-ghost" data-action="clearCache">Clear Cache</button>
+        <button class="btn btn-ghost" data-action="clearCache">Clear cache</button>
         <div class="row">
           <button class="btn btn-ghost" data-action="closeSettings">Close</button>
-          <button class="btn" data-action="saveSettings">Save Key</button>
+          <button class="btn" data-action="saveSettings">Save</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- The "are you sure?" pop-up used by the remove / clear actions. It starts empty:
-       askChoice() in app.js fills in the title, message and buttons each time. -->
+  <!-- Confirm dialog, filled in by askChoice() in app.js. -->
   <div id="confirmModal" class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
     <div class="modal" style="width:560px;">
-      <div id="confirmTitle" style="font-family:var(--mono); font-size:0.78rem; text-transform:uppercase; margin-bottom:10px;"></div>
+      <div id="confirmTitle" style="font-size:1rem; font-weight:600; margin-bottom:10px;"></div>
       <p id="confirmMessage" style="font-size:0.84rem; color:var(--text-sec); line-height:1.5; margin-bottom:16px;"></p>
       <div id="confirmButtons" class="row" style="justify-content:flex-end;"></div>
     </div>
@@ -978,9 +1336,6 @@
 
   <div id="toast" class="toast"></div>
 
-  <!-- All the page's behaviour. It lives in its own file (not written inside this page) because the
-       security policy only allows scripts that come from MAI itself. "defer" = run it after
-       the page has finished loading, so every element it looks for already exists. -->
   <script src="app.js" defer></script>
 </body>
 </html>

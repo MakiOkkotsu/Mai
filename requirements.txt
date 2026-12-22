@@ -1,5 +1,3 @@
-# Runtime dependencies for MAI, pinned to exact versions that were audited with pip-audit.
-# Upgrade deliberately: change a version here, reinstall, run `pip-audit`, then test MAI.
 fastapi==0.168.4
 starlette==1.11.2
 pydantic==2.14.4

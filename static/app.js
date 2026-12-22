@@ -1,70 +1,48 @@
-// ==================== MAI DASHBOARD SCRIPT ====================
-// Notes to self:
-// - This file runs inside the MAI window (and in a normal browser if I open the address).
-//   It draws the tables, reacts to clicks, and talks to the Python server in mai/server.py.
-// - Every request to the server goes through api() below, which adds the session token.
-// - Buttons don't use onclick="..." in the HTML. They have data-action="someName", and the
-//   `actions` map near the bottom says which function each name runs. (Needed for the strict
-//   security policy; see EVENT WIRING.)
-// - Anything that came from the server or from NIST gets passed through esc() before it goes
-//   into innerHTML, so CVE text can never turn into real HTML or scripts on the page.
-// - Rough layout of this file: helpers -> sorting -> scanner -> scan history -> AI feed ->
-//   CVE decoder -> settings -> button wiring -> dialogs -> keyboard shortcuts -> startup.
+// Dashboard logic for index.html.
+// - All server calls go through api(), which adds the session token.
+// - Buttons use data-action attributes mapped in `actions` (inline onclick is blocked by the CSP).
+// - Pass anything from the server or NVD through esc() before it goes into innerHTML.
 
-// Point the logo and tab icon at the right place. When MAI serves the page, images live under
-// /static/. If I open index.html straight from disk (file://) to preview it, they're next to it.
+// Images are under /static/ when served, or next to index.html when it's opened from disk.
 const staticAssetBase = window.location.protocol === "file:" ? "" : "/static/";
 document.querySelector(".katana-logo").src = `${staticAssetBase}katana.webp`;
 document.querySelector('link[rel="icon"]').href = `${staticAssetBase}katana.webp`;
+document.querySelector(".reed-art").src = `${staticAssetBase}reed.webp`;
 
-// ---------- What the page currently remembers ("state") ----------
-// These variables hold what's on screen right now. They reset every time the window reloads;
-// anything that must survive a restart is stored by the server instead.
-// If I add a new one, I give it its starting value here so it's easy to find later.
-let inputMode = "manual";      // which scanner tab is open: "manual" (type) or "file" (upload)
-let scansCache = [];           // the Scan History list as last loaded from the server
-let currentScan = null;        // the scan shown in the Scanner view (with all its findings)
-let baselineCveSet = null;     // for "Diff vs Prev": component::CVE pairs found in the older scan
-let sevFilter = "ALL";         // severity chip picked above the findings table
-let focusedLens = false;       // "Focused Lens": only show KEV or CVSS 7+ findings
-let diffActive = false;        // "Diff vs Prev" switched on?
-let offlineOnly = false;       // "Offline Cache": never contact NIST, use saved lookups only
-let hasApiKey = false;         // do I have an NVD API key saved? (changes the rate limit gauge)
-let gradeLabels = false;       // show "GRADE 1" style labels instead of HIGH etc. (loaded in loadSettings())
-let recentReqs = [];           // timestamps of recent live NIST calls, for the rate limit gauge
+// Page state. Resets on reload; anything that needs to persist is saved by the server.
+let inputMode = "manual";
+let scansCache = [];
+let currentScan = null;
+let baselineCveSet = null;
+let sevFilter = "ALL";
+let focusedLens = false;
+let diffActive = false;
+let offlineOnly = false;
+let hasApiKey = false;
+let gradeLabels = false;
+let recentReqs = [];
 
 // AI tab state
-let aiFeedItems = [];          // the AI feed as last loaded (hidden ones included)
-let aiFeedMap = new Map();     // same feed, but looked up by CVE ID (used when saving a row)
-let savedAiItems = [];         // my Saved watchlist, with notes
-let savedAiIds = new Set();    // just the IDs of saved CVEs, for quick "is this saved?" checks
-let hiddenAiIds = new Set();   // CVEs removed from the feed with ×; stored in MAI's database
-let aiSort = "newest";         // AI feed / Saved sort order (saved as a preference)
-let findingSort = "risk";      // Scanner findings sort order (saved as a preference)
-let aiMeta = null;             // { updated_at, from_cache, epss_ok } of the last feed load
-let aiFilter = "ALL";          // which chip is picked: ALL, CRITICAL_KEV, a tag like "MCP", or SAVED
-let aiPage = 1;                // which page of the AI table I'm on
-const AI_PAGE_SIZE = 50;       // rows per page in the AI table
+let aiFeedItems = [];
+let aiFeedMap = new Map();
+let savedAiItems = [];
+let savedAiIds = new Set();
+let hiddenAiIds = new Set();
+let aiSort = "newest";
+let findingSort = "risk";
+let aiMeta = null;
+let aiFilter = "ALL";
+let aiPage = 1;
+const AI_PAGE_SIZE = 50;
 
-// ---------- Small helpers used everywhere ----------
-
-// esc() = "make this safe to put inside HTML". It swaps the 5 characters that mean something
-// in HTML (& < > " ') for harmless codes, so text like "<script>" just shows up as text.
-// I use it for every value from the server/NIST that goes into innerHTML or a quoted attribute.
-// It is NOT enough for JavaScript code inside onclick="...", which is one reason I never put
-// data there and use data-* attributes plus the listeners at the bottom instead.
+// ---------- Helpers ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[m]));
 
-// The server writes a fresh random token into <meta name="mai-session"> every time MAI starts.
-// I read it once here and send it with every API call (see api() below). Other websites can't
-// read this page, so they can't get the token, and the server ignores calls without it.
 const SESSION_TOKEN = document.querySelector('meta[name="mai-session"]')?.content || "";
 
-// My wrapper around fetch(): ALWAYS use api() to talk to the server, never fetch() directly,
-// or the token is missing and the server answers 403. A 403 almost always means MAI was
-// restarted while this window stayed open (new token), so I tell the user to reload.
+// fetch wrapper for MAI's API: same-origin only, with the session token attached.
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
   headers.set("X-MAI-Token", SESSION_TOKEN);
@@ -73,9 +51,6 @@ async function api(path, options = {}) {
   return res;
 }
 
-// Turn a server error into one readable sentence for a toast or error box.
-// My own errors arrive as { detail: "message" }. Validation errors (422) arrive as a list like
-// { detail: [{ loc: [..., "field"], msg: "..." }] }, so I show the first one as "field: msg".
 function errorText(data, fallback) {
   const detail = data && data.detail;
   if (typeof detail === "string") return detail;
@@ -87,35 +62,18 @@ function errorText(data, fallback) {
   return fallback;
 }
 
-// What a real CVE ID looks like: CVE-, a 4-digit year, a dash, then 4 to 19 digits.
-// This matches the same rule the server uses (CVE_ID_PATTERN in nvd_client.py).
 const CVE_ID_RE = /^CVE-\d{4}-\d{4,19}$/;
 
-// Build the clickable CVE link. The link is always made here from an ID that passed the
-// check above, never copied from stored data, so it can only ever point at nvd.nist.gov.
-// target="_blank" opens it in my normal browser; rel="noopener noreferrer" stops that page
-// from reaching back into MAI or seeing where the click came from.
 function cveLinkHtml(cveId) {
   const id = String(cveId ?? "");
   if (!CVE_ID_RE.test(id)) return esc(id);
   return `<a class="cve-link" href="https://nvd.nist.gov/vuln/detail/${id}" target="_blank" rel="noopener noreferrer">${id}</a>`;
 }
 
-// ==================== SORTING ====================
-// Used by both "Sort" dropdowns (AI feed/Saved and Scanner findings).
-// How JavaScript sorting works: .sort() calls a "compare" function with two items, a and b.
-//   negative number -> a goes first, positive -> b goes first, 0 -> "tie, I don't care".
-// Each sort also has a tie-breaker (written as `first || second`: if the first compare is a
-// tie (0), the second one decides). Items with no date or no CVSS score always go last.
-
-// Compare two pieces of text alphabetically.
 function cmpText(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// Compare two values, but anything empty (no date, no score) always goes to the end,
-// whichever direction I'm sorting. direction: 1 = small-to-big, -1 = big-to-small.
-// Works for numbers (scores) and for text like "2025-06-01" (dates sort fine as text).
 function cmpMissingLast(a, b, direction) {
   const aMissing = a === null || a === undefined || a === "";
   const bMissing = b === null || b === undefined || b === "";
@@ -123,24 +81,18 @@ function cmpMissingLast(a, b, direction) {
   return direction * (typeof a === "number" && typeof b === "number" ? a - b : cmpText(String(a), String(b)));
 }
 
-// The CVSS score if there is one, otherwise null (so cmpMissingLast puts it last).
 const scoreOf = (item) => (typeof item.score === "number" ? item.score : null);
-// The EPSS score (0 to 1) if there is one, otherwise null. Only AI feed items have EPSS.
 const epssOf = (item) => (typeof item.epss === "number" ? item.epss : null);
 
-// Puts CISA KEV ("known to be exploited") items before everything else.
+// Orders CVE IDs by year, then by number (CVE-2026-9999 before CVE-2026-10000).
+const cveKey = (item) => {
+  const m = /^CVE-(\d{4})-(\d+)$/i.exec(String(item.cve_id || ""));
+  return m ? Number(m[1]) * 1e9 + Number(m[2]) : null;
+};
+
 const kevFirst = (a, b) => Number(Boolean(b.is_kev)) - Number(Boolean(a.is_kev));
 
-// One compare function per dropdown option. The keys must match the <option value="...">
-// in index.html AND the allowed list (AiSort / FindingSort) in server.py.
-//   risk       = KEV first, then highest score  (default for scan findings)
-//   newest     = newest published first, then highest score
-//   oldest     = oldest published first, then highest score
-//   score_desc = highest CVSS first, then newest
-//   score_asc  = lowest CVSS first, then newest
-//   kev        = KEV first, then newest
-//   epss       = most likely to be exploited first (EPSS), then newest (AI feed only)
-//   component  = A-Z by component name, then highest score (scan findings only)
+// Sort modes for the findings table and the AI tab. Keys match the <select> option values.
 const SORTERS = {
   risk: (a, b) => kevFirst(a, b) || cmpMissingLast(scoreOf(a), scoreOf(b), -1),
   newest: (a, b) => cmpMissingLast(a.published, b.published, -1) || cmpMissingLast(scoreOf(a), scoreOf(b), -1),
@@ -149,52 +101,78 @@ const SORTERS = {
   score_asc: (a, b) => cmpMissingLast(scoreOf(a), scoreOf(b), 1) || cmpMissingLast(a.published, b.published, -1),
   kev: (a, b) => kevFirst(a, b) || cmpMissingLast(a.published, b.published, -1),
   epss: (a, b) => cmpMissingLast(epssOf(a), epssOf(b), -1) || cmpMissingLast(a.published, b.published, -1),
+  epss_asc: (a, b) => cmpMissingLast(epssOf(a), epssOf(b), 1) || cmpMissingLast(a.published, b.published, -1),
+  id_desc: (a, b) => cmpMissingLast(cveKey(a), cveKey(b), -1),
+  id_asc: (a, b) => cmpMissingLast(cveKey(a), cveKey(b), 1),
   component: (a, b) =>
     cmpText(String(a.component ?? "").toLowerCase(), String(b.component ?? "").toLowerCase()) ||
     cmpMissingLast(scoreOf(a), scoreOf(b), -1),
 };
 
-// Return a sorted COPY of the list (the [...items] copy means the original isn't touched).
-// If the mode name is unknown, use the fallback. The final tie-breaker is the CVE ID, so the
-// order is always the same for the same data, instead of rows jumping around between redraws.
+// Clickable AI table headers: each column has a [descending, ascending] pair of sort modes.
+const AI_COLUMN_SORTS = {
+  id: ["id_desc", "id_asc"],
+  score: ["score_desc", "score_asc"],
+  epss: ["epss", "epss_asc"],
+  published: ["newest", "oldest"],
+};
+
+function setAiSort(mode) {
+  aiSort = mode;
+  aiPage = 1;
+  document.getElementById("aiSort").value = mode;
+  renderAiTable();
+  savePreferences({ ai_sort: aiSort });
+}
+
+// First click sorts descending; clicking the same column again flips it.
+function sortAiByColumn(column) {
+  const [desc, asc] = AI_COLUMN_SORTS[column] || [];
+  if (!desc) return;
+  setAiSort(aiSort === desc ? asc : desc);
+}
+
+function updateAiSortArrows() {
+  document.querySelectorAll("#viewAi .th-sort").forEach((btn) => {
+    const [desc, asc] = AI_COLUMN_SORTS[btn.dataset.arg] || [];
+    const dir = aiSort === desc ? "desc" : aiSort === asc ? "asc" : "";
+    btn.classList.toggle("sorted", Boolean(dir));
+    btn.querySelector(".sort-arrow").textContent = dir === "desc" ? "↓" : dir === "asc" ? "↑" : "↕";
+    btn.closest("th").setAttribute("aria-sort", dir === "desc" ? "descending" : dir === "asc" ? "ascending" : "none");
+  });
+}
+
 function sortItems(items, mode, fallback = "newest") {
   const compare = SORTERS[mode] || SORTERS[fallback];
   return [...items].sort((a, b) => compare(a, b) || cmpText(String(a.cve_id), String(b.cve_id)));
 }
 
-// ---------- EPSS (exploit likelihood) display ----------
-// EPSS = the chance (0 to 1) that a CVE gets exploited in the next 30 days, from FIRST.org.
-// CVSS says how bad it would be; EPSS says how likely it is to actually happen.
-
-// Show an EPSS score as a percentage. Most CVEs are well under 1%, so tiny ones read "<0.1%".
 function epssText(value) {
   if (typeof value !== "number") return "–";
   return value < 0.001 ? "<0.1%" : `${(value * 100).toFixed(1)}%`;
 }
 
-// The small "EPSS 12.3%" line under the CVSS score in the AI table. Hovering shows what it
-// means and how it ranks. 10% or more gets highlighted, because that's unusually high.
-function epssHtml(item) {
+// Severity cell: CVSS version, then the NVD-coloured score pill.
+function severityHtml(f) {
+  const ver = f.cvss_version && f.cvss_version !== "-" ? `<span class="cvss-ver">V${esc(f.cvss_version)}</span>` : "";
+  const score = typeof f.score === "number" ? `${esc(f.score)} ` : "";
+  return `${ver}<span class="badge sev-pill b-${esc(f.severity)}">${score}${esc(severityLabel(f.severity))}</span>`;
+}
+
+// EPSS as a bare percentage for the AI table; 10% or more is highlighted.
+function epssCellHtml(item) {
   const epss = epssOf(item);
-  if (epss === null) {
-    return `<div class="epss" title="No EPSS score yet. FIRST.org usually scores new CVEs within a few days; Update from NIST fetches the latest.">EPSS –</div>`;
-  }
+  if (epss === null) return `<span class="cell-muted" title="No EPSS score yet. FIRST.org usually scores new CVEs within a few days.">–</span>`;
   const rank = typeof item.epss_percentile === "number" ? Math.floor(item.epss_percentile * 100) : null;
   const tip = "Chance this CVE is exploited in the next 30 days (FIRST.org EPSS)." +
     (rank !== null ? ` More likely than ${rank}% of all CVEs.` : "");
-  return `<div class="epss ${epss >= 0.1 ? "hot" : ""}" title="${esc(tip)}">EPSS ${esc(epssText(epss))}</div>`;
+  return `<span class="epss-num ${epss >= 0.1 ? "hot" : ""}" title="${esc(tip)}">${esc(epssText(epss))}</span>`;
 }
 
-// Like esc(), but for Markdown (used by "Copy summary"). Squashes newlines into spaces and
-// puts a backslash before special characters, so a CVE description can't sneak a link,
-// image or HTML into a report I paste somewhere. Same idea as _md_text() in server.py.
 const mdEscape = (s) => String(s ?? "").replace(/\s+/g, " ").replace(/([\\`*_{}\[\]()<>#+!|~])/g, "\\$1");
 
+// Downloads through api() so the request carries the session token.
 async function downloadFile(path, filename) {
-  // Download a report from the server and hand it to the browser as a file.
-  // A plain <a href> link can't send the token header, so instead: fetch it through api(),
-  // turn the reply into a temporary in-memory "blob" URL, click a hidden link to save it,
-  // then free the memory a few seconds later. (Downloads must be switched on in desktop.py.)
   const res = await api(path);
   if (!res.ok) {
     toast("Export failed. Reload MAI and try again.");
@@ -210,8 +188,6 @@ async function downloadFile(path, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-// The little message that pops up at the bottom for a couple of seconds.
-// If a new one comes in before the old one fades, the timer restarts.
 function toast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
@@ -220,11 +196,8 @@ function toast(msg) {
   el._t = setTimeout(() => el.classList.remove("show"), 2400);
 }
 
-// ---------- Moving around the app ----------
-
+// ---------- Navigation ----------
 function switchView(name) {
-  // Show one main view (Scanner, AI, History, Guide) and highlight its sidebar button.
-  // If I add or rename a view: add it to BOTH maps here and give the HTML matching IDs.
   const map = { scanner: "viewScanner", ai: "viewAi", history: "viewHistory", guide: "viewGuide" };
   const nav = { scanner: "navScanner", ai: "navAi", history: "navHistory", guide: "navGuide" };
   Object.entries(map).forEach(([k, id]) => document.getElementById(id).classList.toggle("active", k === name));
@@ -232,7 +205,6 @@ function switchView(name) {
   if (name === "guide") decodeCveId();
 }
 
-// Switch the scanner between "type my stack" and "upload a file".
 function switchInputTab(next) {
   inputMode = next;
   document.getElementById("tabManual").classList.toggle("active", next === "manual");
@@ -241,36 +213,29 @@ function switchInputTab(next) {
   document.getElementById("filePane").style.display = next === "file" ? "block" : "none";
 }
 
-// Show (or, with an empty message, hide) the red error box above the scanner.
-// textContent (not innerHTML) means the message is always shown as plain text.
 function showError(msg) {
   const box = document.getElementById("errorBox");
   box.textContent = msg || "";
   box.style.display = msg ? "block" : "none";
 }
 
-// What to call a severity in the tables. Normally just CRITICAL / HIGH / ...; with the
-// Grade Labels switch on in Settings, it uses the "grade" names instead.
 function severityLabel(sev) {
   if (!gradeLabels) return sev;
   const map = { CRITICAL: "SPECIAL GRADE", HIGH: "GRADE 1", MEDIUM: "GRADE 2", LOW: "GRADE 3", UNKNOWN: "UNGRADED" };
   return map[sev] || sev;
 }
 
+// Rate limit gauge, drawn as Mai's six-chamber revolver. NVD allows 5 requests per 30s
+// without an API key and 50 with one; chambers empty in proportion to the allowance used.
+const REVOLVER_CHAMBERS = 6;
+
 function renderGauge() {
-  // The little rate limit meter at the top. NIST allows 5 calls per 30 seconds without an
-  // API key, or 50 with one. I remember when each live call happened (recentReqs), forget
-  // the ones older than 30s, and draw how many "chambers" are used up.
-  // This is only an estimate for me to look at; the real waiting happens in nvd_client.py.
-  // To change the look or the numbers, this is the place.
   const now = Date.now();
   recentReqs = recentReqs.filter((t) => now - t < 30000);
-  const maxSlots = hasApiKey ? 10 : 5;
+  const maxSlots = REVOLVER_CHAMBERS;
   const maxReqs = hasApiKey ? 50 : 5;
   const remaining = Math.max(0, maxReqs - recentReqs.length);
-  const spentSlots = hasApiKey
-    ? Math.min(maxSlots, Math.ceil(recentReqs.length / 5))
-    : Math.min(maxSlots, recentReqs.length);
+  const spentSlots = Math.min(maxSlots, Math.ceil((recentReqs.length / maxReqs) * maxSlots));
 
   document.getElementById("chambers").innerHTML = Array.from({ length: maxSlots }, (_, i) => {
     if (offlineOnly) return `<span class="chamber offline"></span>`;
@@ -278,39 +243,33 @@ function renderGauge() {
     return `<span class="chamber ${isSpent ? "spent" : ""}"></span>`;
   }).join("");
 
-  document.getElementById("keyStatus").textContent = offlineOnly
-    ? "OFFLINE CACHE"
-    : `NVD ${remaining}/${maxReqs} · 30s`;
+  const status = offlineOnly ? "Offline" : `${remaining}/${maxReqs} requests`;
+  document.getElementById("keyStatus").textContent = status;
+  document.querySelector(".quota-box").title = `${status}. NIST NVD allows a set number of requests every 30 seconds.`;
 }
-setInterval(renderGauge, 1500);   // redraw every 1.5s so used chambers "refill" over time
+setInterval(renderGauge, 1500);
 
-// ---------- Scanner toolbar switches ----------
-
-// "Offline Cache" button: when ON, scans and the AI feed only use what's already saved on
-// this computer and make zero internet calls.
+// ---------- Scanner toolbar toggles ----------
 function toggleOffline() {
   offlineOnly = !offlineOnly;
   const btn = document.getElementById("offlineBtn");
-  btn.textContent = offlineOnly ? "Offline Cache: ON" : "Offline Cache: OFF";
   btn.classList.toggle("warn-on", offlineOnly);
+  btn.setAttribute("aria-pressed", String(offlineOnly));
   renderGauge();
-  toast(offlineOnly ? "Offline cache mode ON — 0 outbound calls" : "Live NIST NVD calls enabled");
+  toast(offlineOnly ? "Offline mode on. MAI won't contact NIST." : "Offline mode off");
 }
 
-// "Focused Lens" button: hide the noise and only show findings that are KEV or CVSS 7+.
 function toggleLens() {
   focusedLens = !focusedLens;
   const btn = document.getElementById("lensBtn");
-  btn.textContent = focusedLens ? "Focused Lens: ON" : "Focused Lens: OFF";
   btn.classList.toggle("on", focusedLens);
+  btn.setAttribute("aria-pressed", String(focusedLens));
   renderTable();
 }
 
+// Compares with the previous scan of the same target (or just the previous scan)
+// and shows only findings that are new since then.
 async function toggleDiff() {
-  // "Diff vs Prev": only show findings that are NEW compared to an earlier scan.
-  // The earlier scan ("baseline") is the most recent older scan with the same name, or if
-  // there isn't one, simply the most recent older scan. A finding counts as "the same" when
-  // both the component and the CVE ID match. Change those rules here if needed.
   if (!currentScan) return;
   const prev = scansCache.find((s) => s.id < currentScan.id && s.target_name === currentScan.target_name)
     || scansCache.find((s) => s.id < currentScan.id);
@@ -329,18 +288,15 @@ async function toggleDiff() {
     }
     const prevData = await res.json();
     baselineCveSet = new Set(prevData.findings.map((f) => `${f.component}::${f.cve_id}`));
-    btn.textContent = `Diff vs #${prev.id}: ON`;
+    btn.title = `Showing findings that weren't in scan #${prev.id}`;
   } else {
     baselineCveSet = null;
-    btn.textContent = "Diff vs Prev";
+    btn.title = "";
   }
   renderTable();
 }
 
-// ---------- Settings & preferences ----------
-
-// Ask the server for my settings and apply them: API key status, Grade Labels, sort choices.
-// Called at startup and again after saving the API key.
+// ---------- Settings and scan history ----------
 async function loadSettings() {
   const res = await api("/api/settings");
   if (!res.ok) return;
@@ -353,9 +309,6 @@ async function loadSettings() {
   document.getElementById("aiSort").value = aiSort;
   document.getElementById("findingSort").value = findingSort;
 
-  // Older versions of MAI kept Grade Labels in browser storage (localStorage), which the MAI
-  // window forgets on close. If an old value is still there, copy it into the database once
-  // and delete it, so nobody loses their choice after updating.
   const legacyGrades = localStorage.getItem("mai_grades");
   if (legacyGrades !== null) {
     localStorage.removeItem("mai_grades");
@@ -366,17 +319,14 @@ async function loadSettings() {
   }
 
   document.getElementById("gradeToggle").checked = gradeLabels;
+  applyTheme(data.theme);
   renderGauge();
   if (gradeLabels || sortChanged) {
-    // The tables may already have been drawn with the default labels/order before the
-    // settings arrived, so redraw them with the real choices.
     renderTable();
     if (aiFeedItems.length || savedAiItems.length) renderAiTable();
   }
 }
 
-// Save display preferences in MAI's database so they're still there next time.
-// Send only what changed, e.g. savePreferences({ ai_sort: "oldest" }). Returns true if it worked.
 async function savePreferences(prefs) {
   const res = await api("/api/settings/preferences", {
     method: "POST",
@@ -386,12 +336,6 @@ async function savePreferences(prefs) {
   return res.ok;
 }
 
-// ---------- Scan History ----------
-
-// Load the list of saved scans and draw the Scan History table (each row has Open and ×).
-// Also updates the count in the sidebar and greys out "Clear history" when there's nothing.
-// Numbers go through Number() and text through esc(), so nothing from the database can
-// turn into HTML.
 async function loadHistory() {
   const res = await api("/api/scans");
   if (!res.ok) return;
@@ -406,16 +350,18 @@ async function loadHistory() {
     return;
   }
 
+  // Counts stay muted at zero and only take the severity colour when there's something to see.
+  const count = (n, colour) => `<td class="cell-num cell-mono" ${n > 0 && colour ? `style="color:var(${colour});"` : ""}>${n}</td>`;
   tbody.innerHTML = scans.map((s) => `
-    <tr>
-      <td style="font-family:var(--mono); color:var(--muted);">#${Number(s.id)}</td>
-      <td style="font-weight:600;">${esc(s.target_name)}</td>
-      <td style="color:var(--text-sec);">${esc(s.source_type)}</td>
-      <td style="font-family:var(--mono);">${Number(s.component_count)}</td>
-      <td style="font-family:var(--mono);">${Number(s.finding_count)}</td>
-      <td style="font-family:var(--mono); color:var(--high);">${Number(s.critical_count) + Number(s.high_count)}</td>
-      <td style="font-family:var(--mono); color:var(--crit);">${Number(s.kev_count)}</td>
-      <td style="font-family:var(--mono); color:var(--muted);">${esc(s.created_at)}</td>
+    <tr class="row-compact">
+      <td class="cell-mono cell-muted">#${Number(s.id)}</td>
+      <td>${esc(s.target_name)}</td>
+      <td class="cell-muted">${esc(s.source_type)}</td>
+      ${count(Number(s.component_count))}
+      ${count(Number(s.finding_count))}
+      ${count(Number(s.critical_count) + Number(s.high_count), "--high")}
+      ${count(Number(s.kev_count), "--crit")}
+      <td class="cell-mono cell-muted">${esc(s.created_at)}</td>
       <td>
         <div class="row-actions">
           <button class="row-btn" data-action="selectScan" data-id="${Number(s.id)}">Open</button>
@@ -426,13 +372,22 @@ async function loadHistory() {
   `).join("");
 }
 
-// "Open" in Scan History: load that scan's findings and jump to the Scanner view.
-// Diff mode is switched off first, because it was comparing against the old scan.
+// Opens a scan from Scan History in its own window. Inside the desktop app this asks
+// desktop.py for a new MAI window; in a normal browser it opens a new tab instead.
+async function openScanWindow(id) {
+  if (!Number.isInteger(id) || id < 1) return;
+  if (window.pywebview?.api?.open_scan) {
+    await window.pywebview.api.open_scan(id);
+  } else {
+    window.open(`/?scan=${id}`, `mai-scan-${id}`);
+  }
+}
+
 async function selectScan(id) {
   diffActive = false;
   baselineCveSet = null;
   document.getElementById("diffBtn").classList.remove("on");
-  document.getElementById("diffBtn").textContent = "Diff vs Prev";
+  document.getElementById("diffBtn").title = "";
 
   const res = await api(`/api/scans/${id}`);
   if (!res.ok) return;
@@ -441,8 +396,6 @@ async function selectScan(id) {
   switchView("scanner");
 }
 
-// × on one Scan History row. No "are you sure?" for a single scan to keep it quick.
-// If that scan is the one currently on screen, clear the Scanner view too.
 async function removeScan(id) {
   const res = await api(`/api/scans/${id}`, { method: "DELETE" });
   if (!res.ok) return;
@@ -454,7 +407,6 @@ async function removeScan(id) {
   toast(`Scan #${id} deleted`);
 }
 
-// "Clear history": delete every saved scan, after asking first (this one can't be undone).
 async function clearHistory() {
   if (!scansCache.length) return;
   const count = scansCache.length;
@@ -478,13 +430,10 @@ async function clearHistory() {
   toast("Scan history cleared");
 }
 
-// ---------- Running a scan & showing results ----------
+// ---------- Scanner ----------
 
+// Sends the typed stack or the uploaded file to the server, then shows the saved scan.
 async function runScan() {
-  // The big Scan button (or Ctrl+Enter). Sends either the typed list or the chosen file to
-  // the server, then shows the results. The button is disabled and the spinner shown while
-  // it runs, and re-enabled in `finally` whether it worked or not.
-  // To add another way of scanning: add its HTML, a tab in switchInputTab(), and a branch here.
   showError("");
   const btn = document.getElementById("scanBtn");
   const loader = document.getElementById("loader");
@@ -505,11 +454,8 @@ async function runScan() {
       });
     } else {
       const file = document.getElementById("fileInput").files[0];
-      if (!file) throw new Error("Choose a requirements.txt, package.json, or go.mod file.");
-      // Quick check here so I don't upload a big file just to be told no. The server checks too.
-      if (file.size > 1_000_000) throw new Error("Dependency files must be 1 MB or smaller.");
-      // Files go up as a form ("multipart"), not JSON. Don't set Content-Type myself here:
-      // the browser fills it in (with the boundary it needs) when the body is FormData.
+      if (!file) throw new Error("Choose a dependency file to scan.");
+      if (file.size > 5_000_000) throw new Error("Dependency files must be 5 MB or smaller.");
       const fd = new FormData();
       fd.append("target_name", targetName);
       fd.append("offline_only", String(offlineOnly));
@@ -517,12 +463,15 @@ async function runScan() {
       res = await api("/api/scan/file", { method: "POST", body: fd });
     }
 
-    // .catch(() => ({})) = if the reply isn't JSON for some reason, carry on with an empty object.
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(errorText(data, "Scan failed."));
-    // The server says how many lookups really went to NIST; count them in the gauge.
     for (let i = 0; i < (data.live_requests || 0); i++) recentReqs.push(Date.now());
     renderGauge();
+
+    if (data.skipped_components > 0) {
+      const total = data.component_count + data.skipped_components;
+      toast(`Scanned the first ${data.component_count} of ${total} components (scan limit)`);
+    }
 
     currentScan = data;
     diffActive = false;
@@ -538,21 +487,16 @@ async function runScan() {
 }
 
 function renderScan() {
-  // Draw the top part of the results: the 4 number cards, the coloured severity bar, and
-  // which buttons are usable. Then call renderTable() for the rows themselves.
-  // Dismissed findings are not counted in the cards.
   const exportMd = document.getElementById("exportMdBtn");
   const exportCsv = document.getElementById("exportCsvBtn");
   const copyBtn = document.getElementById("copyBountyBtn");
   const diffBtn = document.getElementById("diffBtn");
 
-  // No scan open: reset everything to zero and disable the buttons that need a scan.
   if (!currentScan) {
     document.getElementById("kpiComp").textContent = "0";
     document.getElementById("kpiTotal").textContent = "0";
     document.getElementById("kpiCritHigh").textContent = "0";
     document.getElementById("kpiKev").textContent = "0";
-    document.getElementById("sevBar").innerHTML = "";
     exportMd.disabled = exportCsv.disabled = copyBtn.disabled = diffBtn.disabled = true;
     renderTable();
     return;
@@ -560,7 +504,7 @@ function renderScan() {
 
   const active = currentScan.findings.filter((f) => !f.dismissed);
   exportMd.disabled = exportCsv.disabled = copyBtn.disabled = false;
-  diffBtn.disabled = !scansCache.some((s) => s.id < currentScan.id);   // needs an older scan to compare with
+  diffBtn.disabled = !scansCache.some((s) => s.id < currentScan.id);
 
   document.getElementById("kpiComp").textContent = currentScan.component_count;
   document.getElementById("kpiTotal").textContent = active.length;
@@ -568,20 +512,9 @@ function renderScan() {
     active.filter((f) => f.severity === "CRITICAL" || f.severity === "HIGH").length;
   document.getElementById("kpiKev").textContent = active.filter((f) => f.is_kev).length;
 
-  // Severity bar: each colour's width is its share of the active findings.
-  // (`|| 1` avoids dividing by zero when there are no findings.)
-  const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
-  active.forEach((f) => { if (counts[f.severity] !== undefined) counts[f.severity]++; });
-  const total = active.length || 1;
-  const colors = { CRITICAL: "#b53348", HIGH: "#d1722e", MEDIUM: "#b89b5e", LOW: "#54a0b5" };
-  document.getElementById("sevBar").innerHTML = Object.entries(counts)
-    .map(([k, v]) => `<div style="width:${(v / total) * 100}%; background:${colors[k]};"></div>`)
-    .join("");
-
   renderTable();
 }
 
-// A severity chip above the findings (ALL, CRITICAL, HIGH, ..., KEV): highlight it and redraw.
 function setFilter(val, el) {
   sevFilter = val;
   el.parentElement.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
@@ -589,8 +522,6 @@ function setFilter(val, el) {
   renderTable();
 }
 
-// Dismiss / Restore button on a finding. The server flips it and tells me the new state;
-// I update my copy so I don't have to reload the whole scan.
 async function toggleDismiss(findingId) {
   const res = await api(`/api/findings/${findingId}/dismiss`, { method: "PATCH" });
   if (!res.ok) return;
@@ -601,10 +532,8 @@ async function toggleDismiss(findingId) {
   toast(dismissed ? "Finding dismissed (excluded from exports)" : "Finding restored");
 }
 
+// Applies "High risk only", "New since last scan", the severity chip and search, then sorts. Dismissed rows go last.
 function renderTable() {
-  // Draw the findings table rows. First keep only the rows that pass every active filter
-  // (Focused Lens, Diff, severity chip, search box), then sort, then build the HTML.
-  // To add a filter or a column, this is the place (and the <thead> in index.html).
   const tbody = document.getElementById("findingsBody");
   if (!currentScan) {
     tbody.innerHTML = `<tr><td colspan="7" class="empty">Run a live NIST NVD scan or open an audit from Scan History.</td></tr>`;
@@ -626,42 +555,45 @@ function renderTable() {
     return;
   }
 
-  // Dismissed findings always sink to the bottom; the rest follow the chosen sort.
   const active = sortItems(rows.filter((f) => !f.dismissed), findingSort, "risk");
   const dismissed = sortItems(rows.filter((f) => f.dismissed), findingSort, "risk");
 
   tbody.innerHTML = [...active, ...dismissed].map((f) => `
-    <tr class="${f.dismissed ? "dismissed" : ""}">
-      <td style="font-family:var(--mono);">${esc(f.component)}</td>
-      <td>
-        ${cveLinkHtml(f.cve_id)}
-        ${diffActive ? `<span class="badge b-NEW">NEW</span>` : ""}
-        ${f.is_kev ? `<br><span class="badge b-KEV">CISA KEV</span>` : ""}
-        ${f.cwe ? `<br><span class="badge b-TAG">${esc(f.cwe)}</span>` : ""}
+    <tr class="row-compact ${f.dismissed ? "dismissed" : ""}">
+      <td class="cell-id">${cveLinkHtml(f.cve_id)}${diffActive ? ` <span class="badge b-NEW">NEW</span>` : ""}</td>
+      <td class="desc" data-action="toggleRow" title="Click to show the full description">
+        <div class="desc-line">${esc(f.description)}</div>
+        <div class="desc-more">
+          ${f.cwe ? `<span class="detail-k">Weakness</span> ${esc(f.cwe)}` : ""}
+          ${f.cisa_action ? `<div class="cisa-action">CISA action: ${esc(f.cisa_action)}</div>` : ""}
+        </div>
       </td>
-      <td><span class="badge b-${esc(f.severity)}">${esc(severityLabel(f.severity))}</span></td>
-      <td style="font-family:var(--mono);">${esc(f.score ?? "-")} <span style="color:var(--muted); font-size:0.7rem;">v${esc(f.cvss_version)}</span></td>
-      <td style="font-family:var(--mono); color:var(--muted);">${esc(f.published)}</td>
-      <td class="desc">${esc(f.description)}${f.cisa_action ? `<div style="color:var(--crit); margin-top:4px; font-size:0.75rem;">CISA Action: ${esc(f.cisa_action)}</div>` : ""}</td>
-      <td><button class="row-btn" data-action="toggleDismiss" data-id="${Number(f.id)}">${f.dismissed ? "Restore" : "Dismiss"}</button></td>
+      <td class="cell-mono">${esc(f.component)}</td>
+      <td class="cell-kev">${f.is_kev ? `<span class="badge b-KEV">KEV</span>` : ""}</td>
+      <td class="cell-mono cell-muted">${esc(f.published)}</td>
+      <td class="cell-num">${severityHtml(f)}</td>
+      <td>
+        <div class="row-actions">
+          <button class="row-btn ${savedAiIds.has(f.cve_id) ? "saved" : ""}" data-action="toggleSaveFinding" data-cve="${esc(f.cve_id)}" title="Save to your watchlist">${savedAiIds.has(f.cve_id) ? "Saved ✓" : "+ Save"}</button>
+          <button class="row-btn" data-action="toggleDismiss" data-id="${Number(f.id)}">${f.dismissed ? "Restore" : "Dismiss"}</button>
+        </div>
+      </td>
     </tr>
   `).join("");
 }
 
-// "Copy summary": put a short Markdown list of the top 20 active findings on the clipboard,
-// handy for pasting into a ticket or chat. Same safety rules as the exports: text is escaped,
-// links only built from valid CVE IDs, and backticks swapped so `component` can't break out.
+// Copies a Markdown summary of the top 20 active findings to the clipboard.
 async function copyBountySummary() {
   if (!currentScan) return;
   const active = currentScan.findings.filter((f) => !f.dismissed);
   const lines = [
-    `### Vulnerability Audit — ${mdEscape(currentScan.target_name)}`,
+    `### Vulnerability audit: ${mdEscape(currentScan.target_name)}`,
     `- **Date:** ${mdEscape(currentScan.created_at)}`,
     `- **Components:** ${Number(currentScan.component_count)} | **Active CVEs:** ${active.length}`,
     "",
     ...active.slice(0, 20).map((f) => {
       const id = CVE_ID_RE.test(f.cve_id) ? f.cve_id : mdEscape(f.cve_id);
-      const link = CVE_ID_RE.test(f.cve_id) ? ` — [NVD](https://nvd.nist.gov/vuln/detail/${f.cve_id})` : "";
+      const link = CVE_ID_RE.test(f.cve_id) ? ` ([NVD](https://nvd.nist.gov/vuln/detail/${f.cve_id}))` : "";
       const component = String(f.component ?? "").replace(/\s+/g, " ").replace(/`/g, "'");
       return `- **${id}** (${mdEscape(f.severity)}${f.score ? `, CVSS ${Number(f.score)}` : ""}${f.is_kev ? ", CISA KEV" : ""}) on \`${component}\`${link}`;
     }),
@@ -670,33 +602,29 @@ async function copyBountySummary() {
   toast("Copied Markdown summary");
 }
 
-// "Export MD" / "Export CSV" for the scan on screen. Only those two formats are allowed.
 async function exportReport(fmt) {
   if (!currentScan || !["md", "csv"].includes(fmt)) return;
   const id = Number(currentScan.id);
   await downloadFile(`/api/scans/${id}/export/${fmt}`, `mai-scan-${id}.${fmt}`);
 }
 
-// ==================== LATEST AI CVES & SAVED TAB ====================
-// Three lists live here (all stored by the server, so they survive restarts):
-//   feed   = newest AI-related CVEs from NIST, with EPSS scores (aiFeedItems)
-//   saved  = my watchlist with notes (savedAiItems)
-//   hidden = feed rows I removed with × (hiddenAiIds); "Clear hidden" brings them back
-// The SAVED chip switches the table from the feed to my watchlist.
-
-// Load my watchlist, update the "SAVED (n)" chip, and redraw.
+// ---------- Latest AI CVEs tab ----------
 async function loadSavedAiCves() {
   const res = await api("/api/ai-cves/saved");
   if (!res.ok) return;
   const data = await res.json();
   savedAiItems = data.items || [];
   savedAiIds = new Set(savedAiItems.map((x) => x.cve_id));
-  document.getElementById("aiSavedTabBtn").textContent = `SAVED (${savedAiItems.length})`;
+  document.getElementById("aiSavedTabBtn").textContent = `Saved (${savedAiItems.length})`;
   updateAiControls();
   renderAiTable();
+  renderTable();
+  const panel = document.getElementById("cveLookupPanel");
+  const shown = panel.hidden ? null : lookupItems.get(document.getElementById("cveLookupInput").value.trim().toUpperCase())
+    || aiFeedMap.get(document.getElementById("cveLookupInput").value.trim().toUpperCase());
+  if (shown) renderLookupItem(shown);
 }
 
-// Load the list of CVE IDs I've hidden from the feed.
 async function loadHiddenAiCves() {
   const res = await api("/api/ai-cves/hidden");
   if (!res.ok) return;
@@ -707,33 +635,25 @@ async function loadHiddenAiCves() {
   if (aiFeedItems.length) renderAiTable();
 }
 
-// The feed minus anything I removed with ×.
 function visibleAiFeedItems() {
   return aiFeedItems.filter((item) => !hiddenAiIds.has(item.cve_id));
 }
 
-// How many of the CURRENT feed rows are hidden. (Hidden IDs that have since dropped out of
-// the feed don't count, so the number matches what "Clear hidden" would bring back.)
 function hiddenInFeedCount() {
   return aiFeedItems.length - visibleAiFeedItems().length;
 }
 
-// The status line above the AI table ("N newest AI CVEs · ... · Updated ...") and the sidebar count.
 function updateAiMeta() {
   if (!aiMeta) return;
   const visible = visibleAiFeedItems().length;
   const hidden = hiddenInFeedCount();
   document.getElementById("navAiCount").textContent = visible;
-  // epss_ok is false only when a live refresh couldn't reach FIRST.org (scores show as "–").
   document.getElementById("aiMetaStatus").textContent =
-    `${visible} newest AI CVEs (last 115 days)${hidden ? ` · ${hidden} hidden` : ""} · Updated ${aiMeta.updated_at}` +
-    (aiMeta.from_cache ? " · Cached" : " · Live NIST NVD") +
-    (aiMeta.epss_ok === false ? " · EPSS unavailable" : "");
+    `${visible} AI CVEs from the last 115 days${hidden ? `, ${hidden} hidden` : ""}. ` +
+    `Updated ${aiMeta.updated_at}${aiMeta.from_cache ? " (saved copy)" : ""}.` +
+    (aiMeta.epss_ok === false ? " EPSS scores are unavailable right now." : "");
 }
 
-// Show only the buttons that make sense for what's on screen:
-//   Saved view -> "Export Saved MD" and "Clear all saved" (greyed out if the list is empty)
-//   feed views -> "Clear hidden (n)", but only when I've actually hidden something
 function updateAiControls() {
   const isSavedView = aiFilter === "SAVED";
   const hidden = hiddenInFeedCount();
@@ -747,10 +667,6 @@ function updateAiControls() {
 }
 
 async function loadAiFeed(forceRefresh = false) {
-  // Load the AI feed from the server.
-  //   forceRefresh = false -> use the copy saved on this computer if there is one (startup)
-  //   forceRefresh = true  -> "Update from NIST": ask NIST for the newest CVEs right now
-  // With Offline Cache ON, the server never goes online, whatever forceRefresh says.
   const loader = document.getElementById("aiLoader");
   const btn = document.getElementById("aiRefreshBtn");
   const errBox = document.getElementById("aiErrorBox");
@@ -766,7 +682,6 @@ async function loadAiFeed(forceRefresh = false) {
     for (let i = 0; i < (data.live_requests || 0); i++) recentReqs.push(Date.now());
     renderGauge();
 
-    // Keep the list, plus a Map of the same items by CVE ID for quick lookups when saving.
     aiFeedItems = data.items || [];
     aiFeedMap = new Map(aiFeedItems.map((item) => [item.cve_id, item]));
     aiMeta = { updated_at: data.updated_at, from_cache: data.from_cache, epss_ok: data.epss_ok };
@@ -785,7 +700,6 @@ async function loadAiFeed(forceRefresh = false) {
   }
 }
 
-// An AI chip (ALL, CRITICAL/KEV, MCP, ..., SAVED): highlight it, go back to page 1, redraw.
 function setAiFilter(val, el) {
   aiFilter = val;
   aiPage = 1;
@@ -795,27 +709,21 @@ function setAiFilter(val, el) {
   renderAiTable();
 }
 
-// Prev / Next page buttons (delta is -1 or +1). renderAiTable() keeps the page in range.
 function changeAiPage(delta) {
   aiPage += delta;
   renderAiTable();
 }
 
-// The note I wrote on a saved CVE, or "" if there's none (used to decide whether to warn).
 function savedNote(cveId) {
   const item = savedAiItems.find((x) => x.cve_id === cveId);
   return (item && item.note) || "";
 }
 
-// Just the server call to remove one saved CVE. The functions below decide when to ask first.
-// encodeURIComponent keeps the ID safe inside the URL (it's already validated, this is extra care).
 async function deleteSavedAiCve(cveId) {
   const res = await api(`/api/ai-cves/saved/${encodeURIComponent(cveId)}`, { method: "DELETE" });
   return res.ok;
 }
 
-// × in the Saved view (and clicking "Saved ✓" in the feed to un-save).
-// It only asks "are you sure?" if I wrote a note, because that's the part I'd lose.
 async function removeSavedAi(cveId) {
   if (!CVE_ID_RE.test(cveId) || !savedAiIds.has(cveId)) return;
   if (savedNote(cveId)) {
@@ -833,10 +741,7 @@ async function removeSavedAi(cveId) {
   await loadSavedAiCves();
 }
 
-// × in the AI feed: hide this CVE from the feed (it stays hidden after refreshes).
-// If it's also in my Saved watchlist, ask what to do with three choices:
-//   Cancel / "Hide, keep saved" / "Hide and remove from Saved"
-// Not saved? Then there's nothing to lose, so it hides straight away without asking.
+// If the CVE is also saved, asks whether to remove it from Saved too.
 async function hideAiCve(cveId) {
   if (!CVE_ID_RE.test(cveId)) return;
   let alsoUnsave = false;
@@ -869,10 +774,9 @@ async function hideAiCve(cveId) {
   updateAiMeta();
   updateAiControls();
   renderAiTable();
-  toast(alsoUnsave ? `Hid ${cveId} and removed it from Saved` : `Hid ${cveId} · Clear hidden brings it back`);
+  toast(alsoUnsave ? `Hid ${cveId} and removed it from Saved` : `Hid ${cveId}. Use Clear hidden to bring it back.`);
 }
 
-// "Clear hidden": un-hide everything and show it in the feed again.
 async function clearHiddenAi() {
   const res = await api("/api/ai-cves/hidden", { method: "DELETE" });
   if (!res.ok) return;
@@ -884,7 +788,6 @@ async function clearHiddenAi() {
   toast(`${restored} hidden CVE${restored === 1 ? "" : "s"} shown again`);
 }
 
-// "Clear all saved": empty the whole watchlist (notes too), after asking first.
 async function clearSavedAi() {
   const count = savedAiItems.length;
   if (!count) return;
@@ -904,16 +807,48 @@ async function clearSavedAi() {
   toast("Saved watchlist cleared");
 }
 
-// "+ Save" / "Saved ✓" button on a feed row. Not saved yet -> send that row to the server.
-// Already saved -> treat it as removing it (which may ask first if there's a note).
-// A 403 already showed the "session expired" toast inside api(), so I don't show a second one.
+// Saves a scan finding to the same watchlist as the AI feed, remembering which component it was found in.
+async function toggleSaveFinding(cveId) {
+  if (!CVE_ID_RE.test(cveId) || !currentScan) return;
+  if (savedAiIds.has(cveId)) {
+    await removeSavedAi(cveId);
+    return;
+  }
+  const f = currentScan.findings.find((x) => x.cve_id === cveId);
+  if (!f) return;
+  const item = {
+    cve_id: f.cve_id,
+    severity: f.severity,
+    score: typeof f.score === "number" ? f.score : null,
+    cvss_version: f.cvss_version,
+    cwe: f.cwe || "",
+    is_kev: Boolean(f.is_kev),
+    published: f.published,
+    description: f.description,
+    cisa_action: f.cisa_action || "",
+    tags: [],
+    component: f.component,
+  };
+  const res = await api("/api/ai-cves/saved", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(item),
+  });
+  if (res.ok) {
+    toast(`Saved ${cveId} to your watchlist`);
+  } else if (res.status !== 403) {
+    toast(errorText(await res.json().catch(() => ({})), `Could not save ${cveId}`));
+  }
+  await loadSavedAiCves();
+}
+
 async function toggleSaveAiCve(cveId) {
   if (!CVE_ID_RE.test(cveId)) return;
   if (savedAiIds.has(cveId)) {
     await removeSavedAi(cveId);
     return;
   } else {
-    const item = aiFeedMap.get(cveId);
+    const item = aiFeedMap.get(cveId) || lookupItems.get(cveId);
     if (!item) return;
     const res = await api("/api/ai-cves/saved", {
       method: "POST",
@@ -929,8 +864,6 @@ async function toggleSaveAiCve(cveId) {
   await loadSavedAiCves();
 }
 
-// Save the note typed on a saved CVE. Runs when the note box loses focus or I press Enter
-// (the "change" listener near the bottom). On success, update my copy so it stays in sync.
 async function saveAiNote(cveId, noteVal) {
   if (!CVE_ID_RE.test(cveId)) return;
   const res = await api(`/api/ai-cves/saved/${encodeURIComponent(cveId)}`, {
@@ -947,28 +880,167 @@ async function saveAiNote(cveId, noteVal) {
   toast(`Note saved for ${cveId}`);
 }
 
-// "Export Saved MD": download my watchlist (with notes) as a Markdown file.
 async function exportSavedAiMd() {
   await downloadFile("/api/ai-cves/saved/export/md", "mai-saved-ai-cves.md");
 }
 
+// Shows the Saved list when the SAVED chip is active, otherwise the feed minus hidden CVEs.
+const TAG_LABELS = { "LLM / AGENTS": "LLMs and agents", INFERENCE: "Inference", "AI / ML": "AI / ML", MCP: "MCP" };
+
+// ---------- Quick CVE lookup in the top bar ----------
+// Looks up one CVE ID and shows it in a panel under the box. Results are kept in
+// lookupItems so + Save works for CVEs that aren't in the AI feed.
+const lookupItems = new Map();
+
+function closeCveLookup() {
+  document.getElementById("cveLookupPanel").hidden = true;
+}
+
+function showLookupMessage(text) {
+  const panel = document.getElementById("cveLookupPanel");
+  panel.innerHTML = `<button type="button" class="lookup-close" data-action="closeCveLookup" aria-label="Close">×</button><div class="lookup-msg">${esc(text)}</div>`;
+  panel.hidden = false;
+}
+
+function renderLookupItem(f) {
+  const isSaved = savedAiIds.has(f.cve_id);
+  const panel = document.getElementById("cveLookupPanel");
+  panel.innerHTML = `
+    <button type="button" class="lookup-close" data-action="closeCveLookup" aria-label="Close">×</button>
+    <div class="ticker-top">
+      ${cveLinkHtml(f.cve_id)}
+      ${f.is_kev ? `<span class="badge b-KEV">KEV</span>` : ""}
+    </div>
+    <div class="ticker-meta">
+      <span>${severityHtml(f)}</span>
+      <span>EPSS ${epssCellHtml(f)}</span>
+      <span class="mono">${esc(f.published)}</span>
+      ${f.cwe ? `<span class="mono">${esc(f.cwe)}</span>` : ""}
+    </div>
+    <p class="lookup-desc">${esc(f.description)}</p>
+    ${f.cisa_action ? `<div class="cisa-action">CISA action: ${esc(f.cisa_action)}</div>` : ""}
+    <div class="lookup-actions">
+      <button class="row-btn ${isSaved ? "saved" : ""}" data-action="toggleSaveAiCve" data-cve="${esc(f.cve_id)}">${isSaved ? "Saved ✓" : "+ Save"}</button>
+      <a class="row-btn" href="https://nvd.nist.gov/vuln/detail/${esc(f.cve_id)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open on NVD</a>
+      <a class="row-btn" href="https://www.cve.org/CVERecord?id=${esc(f.cve_id)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open on CVE.org</a>
+    </div>
+  `;
+  panel.hidden = false;
+}
+
+async function lookupCve() {
+  const input = document.getElementById("cveLookupInput");
+  const cveId = input.value.trim().toUpperCase();
+  if (!cveId) return closeCveLookup();
+  if (!CVE_ID_RE.test(cveId)) {
+    return showLookupMessage("Enter a CVE ID such as CVE-2024-3094.");
+  }
+  input.value = cveId;
+  const known = lookupItems.get(cveId) || aiFeedMap.get(cveId);
+  if (known) return renderLookupItem(known);
+
+  showLookupMessage(`Looking up ${cveId}…`);
+  try {
+    const res = await api(`/api/cve/${encodeURIComponent(cveId)}?offline_only=${offlineOnly}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return showLookupMessage(errorText(data, `Could not look up ${cveId}.`));
+    for (let i = 0; i < (data.live_requests || 0); i++) recentReqs.push(Date.now());
+    renderGauge();
+    lookupItems.set(cveId, data.item);
+    if (input.value.trim().toUpperCase() === cveId) renderLookupItem(data.item);
+  } catch {
+    showLookupMessage(`Could not look up ${cveId}. Check your connection and try again.`);
+  }
+}
+
+document.getElementById("cveLookupInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); lookupCve(); }
+  if (e.key === "Escape") { closeCveLookup(); e.target.blur(); }
+});
+document.addEventListener("mousedown", (e) => {
+  if (!e.target.closest(".cve-lookup")) closeCveLookup();
+});
+
+// ---------- Live AI CVE card on the Scanner tab ----------
+// Cycles through the newest AI CVEs from the feed. Pauses while hovered or focused,
+// while the window is hidden, and when another tab is open.
+const TICKER_SIZE = 8;
+const TICKER_MS = 7000;
+let tickerItems = [];
+let tickerIndex = 0;
+let tickerPaused = false;
+
+function renderAiTicker() {
+  const items = sortItems(visibleAiFeedItems(), "newest").slice(0, TICKER_SIZE);
+  const changed = items.map((i) => i.cve_id).join() !== tickerItems.map((i) => i.cve_id).join();
+  tickerItems = items;
+  if (changed || tickerIndex >= items.length) tickerIndex = 0;
+  showTickerItem(tickerIndex, false);
+}
+
+function showTickerItem(index, animate = true) {
+  const card = document.getElementById("tickerCard");
+  const dots = document.getElementById("tickerDots");
+  if (!tickerItems.length) {
+    card.innerHTML = `<div class="ticker-empty">${offlineOnly
+      ? "No saved AI CVEs to show while Offline mode is on."
+      : "No AI CVEs yet. Open Latest AI CVEs and select Update from NIST."}</div>`;
+    dots.innerHTML = "";
+    return;
+  }
+  tickerIndex = (index + tickerItems.length) % tickerItems.length;
+  const f = tickerItems[tickerIndex];
+  const isSaved = savedAiIds.has(f.cve_id);
+  const tags = (f.tags || []).map((t) => esc(TAG_LABELS[t] || t)).join(", ");
+  const fill = () => {
+    card.innerHTML = `
+      <div class="ticker-top">
+        ${cveLinkHtml(f.cve_id)}
+        ${f.is_kev ? `<span class="badge b-KEV">KEV</span>` : ""}
+        <button class="row-btn ${isSaved ? "saved" : ""}" data-action="toggleSaveAiCve" data-cve="${esc(f.cve_id)}">${isSaved ? "Saved ✓" : "+ Save"}</button>
+      </div>
+      <div class="ticker-meta">
+        <span>${severityHtml(f)}</span>
+        <span>EPSS ${epssCellHtml(f)}</span>
+        <span class="mono">${esc(f.published)}</span>
+      </div>
+      <p class="ticker-desc" title="${esc(f.description)}">${esc(f.description)}</p>
+      ${tags ? `<div class="ticker-tags">${tags}</div>` : ""}
+    `;
+    dots.innerHTML = tickerItems.map((item, i) =>
+      `<button type="button" class="ticker-dot ${i === tickerIndex ? "active" : ""}" data-action="tickerGo" data-arg="${i}" aria-label="Show ${esc(item.cve_id)}"></button>`
+    ).join("");
+    card.classList.remove("fading");
+  };
+  if (!animate) return fill();
+  card.classList.add("fading");
+  setTimeout(fill, 350);
+}
+
+setInterval(() => {
+  const scannerOpen = document.getElementById("viewScanner").classList.contains("active");
+  if (tickerPaused || document.hidden || !scannerOpen || tickerItems.length < 2) return;
+  showTickerItem(tickerIndex + 1);
+}, TICKER_MS);
+
+// Checks for newer AI CVEs every 30 minutes. The server only contacts NIST when its
+// copy is more than 12 hours old, so this doesn't use up requests.
+setInterval(() => {
+  if (!scanWindowId && !offlineOnly) loadAiFeed(false);
+}, 30 * 60 * 1000);
+
 function renderAiTable() {
-  // Draw the AI table. Steps: pick the list (feed minus hidden, or Saved), apply the chip
-  // filter and the search box, keep the page number in range, sort, cut out one page, draw.
-  // In the Saved view each row gets a note box and a ×; in the feed, "+ Save" and a ×.
-  // To change filters, columns or rows per page, edit here (and AI_PAGE_SIZE at the top).
+  renderAiTicker();
   const tbody = document.getElementById("aiTableBody");
   const q = document.getElementById("aiSearchBox").value.trim().toLowerCase();
   const isSavedView = aiFilter === "SAVED";
 
   const source = isSavedView ? savedAiItems : visibleAiFeedItems();
   const filtered = source.filter((item) => {
-    // Chips only apply to the feed; in the Saved view everything I saved is shown.
     if (!isSavedView) {
       if (aiFilter === "CRITICAL_KEV" && !(item.is_kev || item.severity === "CRITICAL")) return false;
       if (!["ALL", "CRITICAL_KEV"].includes(aiFilter) && !(item.tags || []).includes(aiFilter)) return false;
     }
-    // Search looks at the ID, CWE, tags, description and (in Saved) my note.
     if (q) {
       const hay = `${item.cve_id} ${item.cwe || ""} ${(item.tags || []).join(" ")} ${item.description} ${item.note || ""}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -980,8 +1052,8 @@ function renderAiTable() {
   if (aiPage > totalPages) aiPage = totalPages;
   if (aiPage < 1) aiPage = 1;
 
-  // Sort the whole filtered list first, then cut out the current page, so paging follows the sort.
   const sorted = sortItems(filtered, aiSort, "newest");
+  updateAiSortArrows();
   const start = (aiPage - 1) * AI_PAGE_SIZE;
   const pageRows = sorted.slice(start, start + AI_PAGE_SIZE);
 
@@ -992,9 +1064,9 @@ function renderAiTable() {
   document.getElementById("aiNextBtn").disabled = aiPage >= totalPages;
 
   if (!pageRows.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty">${
+    tbody.innerHTML = `<tr><td colspan="8" class="empty">${
       isSavedView
-        ? "No saved AI CVEs yet. Click + SAVE on any CVE in the feed to keep it here."
+        ? "No saved AI CVEs yet. Select + Save on any CVE in the feed to keep it here."
         : "No AI CVEs match the current filter."
     }</td></tr>`;
     return;
@@ -1002,26 +1074,27 @@ function renderAiTable() {
 
   tbody.innerHTML = pageRows.map((f) => {
     const isSaved = savedAiIds.has(f.cve_id);
-    const tagHtml = (f.tags || []).map((t) => `<span class="badge b-TAG">${esc(t)}</span>`).join("");
+    const tags = (f.tags || []).map((t) => esc(TAG_LABELS[t] || t)).join(", ");
     return `
-      <tr>
-        <td>
-          ${cveLinkHtml(f.cve_id)}
-          ${f.is_kev ? `<br><span class="badge b-KEV">CISA KEV</span>` : ""}
-          ${f.cwe ? `<br><span class="badge b-TAG">${esc(f.cwe)}</span>` : ""}
-          <div style="margin-top:3px;">${tagHtml}</div>
+      <tr class="row-compact ${isSavedView ? "open" : ""}">
+        <td class="cell-id">${cveLinkHtml(f.cve_id)}</td>
+        <td class="desc" data-action="toggleRow" title="Click to show the full description">
+          <div class="desc-line">${esc(f.description)}</div>
+          <div class="desc-more">
+            ${isSavedView && f.component ? `<div class="found-in">Found in ${esc(f.component)}</div>` : ""}
+            ${f.cwe ? `<span class="detail-k">Weakness</span> ${esc(f.cwe)}` : ""}
+            ${isSavedView ? `
+              <input type="text" class="note-input" value="${esc(f.note || "")}" maxlength="2000"
+                placeholder="Add a note and press Enter"
+                data-cve="${esc(f.cve_id)}" />
+            ` : ""}
+          </div>
         </td>
-        <td><span class="badge b-${esc(f.severity)}">${esc(severityLabel(f.severity))}</span></td>
-        <td style="font-family:var(--mono);">${esc(f.score ?? "-")} <span style="color:var(--muted); font-size:0.7rem;">v${esc(f.cvss_version)}</span>${epssHtml(f)}</td>
-        <td style="font-family:var(--mono); color:var(--muted);">${esc(f.published)}</td>
-        <td class="desc">
-          ${esc(f.description)}
-          ${isSavedView ? `
-            <input type="text" class="note-input" value="${esc(f.note || "")}" maxlength="2000"
-              placeholder="Add personal triage note and press Enter…"
-              data-cve="${esc(f.cve_id)}" />
-          ` : ""}
-        </td>
+        <td class="cell-muted cell-tags">${tags}</td>
+        <td class="cell-kev">${f.is_kev ? `<span class="badge b-KEV">KEV</span>` : ""}</td>
+        <td class="cell-mono cell-muted">${esc(f.published)}</td>
+        <td class="cell-num">${epssCellHtml(f)}</td>
+        <td class="cell-num">${severityHtml(f)}</td>
         <td>
           <div class="row-actions">
             ${isSavedView
@@ -1036,12 +1109,8 @@ function renderAiTable() {
   }).join("");
 }
 
-// ==================== CVE ID DECODER ====================
-// The Guide view's "what does this CVE ID mean?" box. It splits an ID like CVE-2024-3094 into
-// its three parts and explains each, plus links to NVD and CVE.org. Runs as I type.
+// ---------- Guide tab: CVE ID decoder ----------
 function decodeCveId() {
-  // The pattern matches CVE_ID_RE above but with ( ) groups to pull out each part.
-  // If the official format ever changes, update it here and in CVE_ID_RE.
   const raw = document.getElementById("cveDecodeInput").value.trim().toUpperCase();
   const line = document.getElementById("anatomyLine");
   const note = document.getElementById("decodeNote");
@@ -1053,8 +1122,6 @@ function decodeCveId() {
     return;
   }
 
-  // m[0] is the whole match; the leading comma skips it and takes the three parts.
-  // These are only letters/digits (the pattern guarantees it), so they're safe to put in HTML.
   const [, prefix, year, seq] = m;
   document.getElementById("decodeNvdLink").href = `https://nvd.nist.gov/vuln/detail/${raw}`;
   document.getElementById("decodeOrgLink").href = `https://www.cve.org/CVERecord?id=${raw}`;
@@ -1067,26 +1134,34 @@ function decodeCveId() {
   note.textContent = `Valid CVE identifier from ${year}. Use NVD or CVE.org links above to inspect affected versions and patches.`;
 }
 
-// ==================== SETTINGS WINDOW ====================
-// Open/close the Settings pop-up (adding/removing the "open" class shows/hides it via CSS).
+// ---------- Settings dialog ----------
 function openSettings() { document.getElementById("settingsModal").classList.add("open"); }
 function closeSettings() { document.getElementById("settingsModal").classList.remove("open"); }
 
 async function toggleGrades() {
-  // Grade Labels switch in Settings. Redraw straight away, then save the choice.
-  // It's saved in MAI's encrypted database (see /api/settings/preferences) rather than the
-  // browser, because the MAI window forgets browser storage every time it closes.
   gradeLabels = document.getElementById("gradeToggle").checked;
   renderTable();
   renderAiTable();
   if (!(await savePreferences({ grade_labels: gradeLabels }))) toast("Grade Labels could not be saved");
 }
 
+// Themes are CSS blocks keyed on <html data-theme="...">; "default" uses the plain :root palette.
+const THEMES = ["default", "dark", "pink", "blue", "violet", "amber", "cb-redgreen", "cb-blueyellow"];
+
+function applyTheme(theme) {
+  const name = THEMES.includes(theme) ? theme : "default";
+  if (name === "default") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", name);
+  document.getElementById("themeSelect").value = name;
+}
+
+async function saveTheme() {
+  const theme = document.getElementById("themeSelect").value;
+  applyTheme(theme);
+  if (!(await savePreferences({ theme }))) toast("Theme could not be saved");
+}
+
 async function saveSettings() {
-  // "Save Key" in Settings. Sends the NVD API key (an empty box removes the saved key).
-  // The server stores it in Windows Credential Manager. Afterwards I clear the box so the key
-  // isn't left sitting on screen, close Settings, and reload settings to update the gauge.
-  // If I change what Settings saves, update this and POST /api/settings in server.py together.
   const key = document.getElementById("apiKeyInput").value;
   const res = await api("/api/settings", {
     method: "POST",
@@ -1103,23 +1178,24 @@ async function saveSettings() {
   toast(key.trim() ? "NIST NVD API key updated" : "NIST NVD API key removed");
 }
 
-// "Clear Cache" in Settings: forget saved NIST lookups (scans and saved CVEs are kept).
 async function clearCache() {
   const res = await api("/api/cache/clear", { method: "POST" });
   if (res.ok) toast("Local cache cleared");
 }
 
-// ==================== EVENT WIRING ====================
-// How clicks work in MAI: buttons in the HTML look like
-//   <button data-action="clearHistory">  or  <button data-action="selectScan" data-id="7">
-// One click listener (further down) finds the nearest element with data-action and runs the
-// matching function from this map, passing it the element so it can read data-arg / data-id /
-// data-cve.
-// Why not onclick="..."? The server's security policy blocks inline scripts, so that even if
-// some CVE text ever slipped HTML into the page, it couldn't run code.
-// To add a button: give it data-action="myThing" in the HTML and add myThing here.
+// ---------- Button wiring ----------
+
+// Maps each data-action name in index.html to its handler. New buttons need an entry here.
 const actions = {
   switchView: (el) => switchView(el.dataset.arg),
+  sortAiByColumn: (el) => sortAiByColumn(el.dataset.arg),
+  tickerGo: (el) => showTickerItem(Number(el.dataset.arg)),
+  closeCveLookup: () => closeCveLookup(),
+  lookupCve: () => lookupCve(),
+  toggleRow: (el, e) => {
+    if (e.target.closest("input, a, button") || window.getSelection().toString()) return;
+    el.closest("tr").classList.toggle("open");
+  },
   switchInputTab: (el) => switchInputTab(el.dataset.arg),
   toggleOffline: () => toggleOffline(),
   openSettings: () => openSettings(),
@@ -1136,10 +1212,11 @@ const actions = {
   exportSavedAiMd: () => exportSavedAiMd(),
   setAiFilter: (el) => setAiFilter(el.dataset.arg, el),
   changeAiPage: (el) => changeAiPage(Number(el.dataset.arg)),
-  selectScan: (el) => selectScan(Number(el.dataset.id)),
+  selectScan: (el) => openScanWindow(Number(el.dataset.id)),
   removeScan: (el) => removeScan(Number(el.dataset.id)),
   toggleDismiss: (el) => toggleDismiss(Number(el.dataset.id)),
   toggleSaveAiCve: (el) => toggleSaveAiCve(el.dataset.cve),
+  toggleSaveFinding: (el) => toggleSaveFinding(el.dataset.cve),
   removeSavedAi: (el) => removeSavedAi(el.dataset.cve),
   hideAiCve: (el) => hideAiCve(el.dataset.cve),
   clearHiddenAi: () => clearHiddenAi(),
@@ -1148,13 +1225,9 @@ const actions = {
   clearSearch: (el) => clearSearch(el.dataset.arg),
 };
 
-// ==================== CONFIRM DIALOG ====================
-// MAI's own "are you sure?" pop-up (nicer than the browser's confirm(), and it can have more
-// than two buttons). Use it like:
-//   const choice = await askChoice({ title, message, choices: [{ label, value, className }, ...] });
-// It waits until I click something and gives back that button's value, or null for Cancel,
-// Escape, or a click outside the box. Text is set with textContent, so it's never read as HTML.
-// choiceResolve holds the "answer" function of the dialog that's currently open.
+// ---------- Confirm dialog ----------
+
+// askChoice() opens the dialog and resolves with the clicked button's value (null on cancel).
 let choiceResolve = null;
 
 function askChoice({ title, message, choices }) {
@@ -1171,11 +1244,10 @@ function askChoice({ title, message, choices }) {
     return button;
   }));
   document.getElementById("confirmModal").classList.add("open");
-  box.firstElementChild?.focus(); // Cancel is first, so Enter never deletes by accident
+  box.firstElementChild?.focus();
   return new Promise((resolve) => { choiceResolve = resolve; });
 }
 
-// Close the dialog and hand back the answer (only once, then forget the waiting function).
 function closeChoice(value) {
   document.getElementById("confirmModal").classList.remove("open");
   if (choiceResolve) {
@@ -1185,25 +1257,20 @@ function closeChoice(value) {
   }
 }
 
-// Clicking one of the dialog's buttons answers with that button's value.
 document.getElementById("confirmButtons").addEventListener("click", (e) => {
   const button = e.target.closest("button[data-choice]");
   if (button) closeChoice(button.dataset.choice || null);
 });
-// Clicking the dark area around the box counts as Cancel.
 document.getElementById("confirmModal").addEventListener("click", (e) => {
   if (e.target.id === "confirmModal") closeChoice(null);
 });
 
-// ==================== SEARCH CLEAR (×) ====================
-// Show the little × inside a search box only when there's something typed in it.
+// ---------- Search boxes ----------
 function syncSearchClear(input) {
   const button = input.parentElement.querySelector(".search-clear");
   if (button) button.hidden = !input.value;
 }
 
-// × in a search box (or Escape): empty it and redraw. Sending a fake "input" event makes the
-// usual listener run, so the table and the × update exactly as if I'd deleted the text myself.
 function clearSearch(inputId) {
   const input = document.getElementById(inputId);
   if (!input) return;
@@ -1212,11 +1279,7 @@ function clearSearch(inputId) {
   input.focus();
 }
 
-// ---------- Listeners: connect the page to the functions above ----------
-
-// The one click listener for every data-action button (see EVENT WIRING above).
-// closest() finds the button even if I clicked on text inside it. Disabled buttons do nothing.
-// Object.hasOwn makes sure only names really in the `actions` map can run.
+// ---------- Event listeners ----------
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");
   if (!el || el.disabled) return;
@@ -1224,50 +1287,41 @@ document.addEventListener("click", (e) => {
   if (handler) handler(el, e);
 });
 
-// Note boxes are re-created on every redraw, so I listen on the whole page instead of on each
-// box. "change" fires when I press Enter or click away after editing.
 document.addEventListener("change", (e) => {
   if (e.target.matches(".note-input[data-cve]")) saveAiNote(e.target.dataset.cve, e.target.value);
 });
 
-// Search boxes redraw as I type. The AI search jumps back to page 1 so results aren't hidden.
 document.getElementById("searchBox").addEventListener("input", (e) => { syncSearchClear(e.target); renderTable(); });
+document.getElementById("componentsText").addEventListener("input", (e) => syncSearchClear(e.target));
 document.getElementById("aiSearchBox").addEventListener("input", (e) => { syncSearchClear(e.target); aiPage = 1; renderAiTable(); });
 document.getElementById("cveDecodeInput").addEventListener("input", () => decodeCveId());
-// Sort dropdowns: redraw right away and remember the choice for next time.
-document.getElementById("aiSort").addEventListener("change", (e) => {
-  aiSort = e.target.value;
-  aiPage = 1;
-  renderAiTable();
-  savePreferences({ ai_sort: aiSort });
-});
+document.getElementById("aiSort").addEventListener("change", (e) => setAiSort(e.target.value));
+const tickerBox = document.getElementById("aiTicker");
+tickerBox.addEventListener("mouseenter", () => { tickerPaused = true; });
+tickerBox.addEventListener("mouseleave", () => { tickerPaused = tickerBox.contains(document.activeElement); });
+tickerBox.addEventListener("focusin", () => { tickerPaused = true; });
+tickerBox.addEventListener("focusout", () => { tickerPaused = tickerBox.matches(":hover"); });
 document.getElementById("findingSort").addEventListener("change", (e) => {
   findingSort = e.target.value;
   renderTable();
   savePreferences({ finding_sort: findingSort });
 });
 document.getElementById("gradeToggle").addEventListener("change", () => toggleGrades());
+document.getElementById("themeSelect").addEventListener("change", () => saveTheme());
 
+// Esc closes dialogs or clears search, / focuses search, Ctrl+Enter runs a scan.
 document.addEventListener("keydown", (e) => {
-  // Keyboard shortcuts:
-  //   Escape       -> close the confirm dialog if open (counts as Cancel); otherwise close
-  //                   Settings and clear the search box I'm typing in
-  //   /            -> jump to the search box (AI search on the AI tab, else findings search)
-  //   Ctrl+Enter   -> run the scan (only on the Scanner view)
-  // While the confirm dialog is open, the other shortcuts are ignored.
   if (e.key === "Escape") {
     if (document.getElementById("confirmModal").classList.contains("open")) {
       closeChoice(null);
       return;
     }
     closeSettings();
-    // Escape inside a search box clears it, same as clicking its ×.
     if (["searchBox", "aiSearchBox"].includes(document.activeElement.id) && document.activeElement.value) {
       clearSearch(document.activeElement.id);
     }
   }
   if (document.getElementById("confirmModal").classList.contains("open")) return;
-  // Ignore "/" while typing in a box, otherwise I could never type a "/" anywhere.
   if (e.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
     e.preventDefault();
     if (document.getElementById("viewAi").classList.contains("active")) {
@@ -1277,18 +1331,32 @@ document.addEventListener("keydown", (e) => {
       document.getElementById("searchBox").focus();
     }
   }
-  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && document.getElementById("viewScanner").classList.contains("active")) {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !scanWindowId && document.getElementById("viewScanner").classList.contains("active")) {
     runScan();
   }
 });
 
-// ==================== STARTUP ====================
-// Everything that loads when the window opens. They run at the same time; each one redraws
-// its own part when its answer arrives. loadAiFeed(false) shows the copy of the feed saved on
-// this computer (if any) instead of calling NIST; "Update from NIST" fetches fresh.
-loadSettings();
-loadHistory();
-loadSavedAiCves();
-loadHiddenAiCves();
-loadAiFeed(false);
-decodeCveId();
+// ---------- Startup ----------
+// A "?scan=ID" address means this is a scan window: show just that scan and skip the AI feed.
+const scanWindowId = (() => {
+  const raw = new URLSearchParams(window.location.search).get("scan") || "";
+  return /^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : null;
+})();
+
+if (scanWindowId) {
+  document.body.classList.add("scan-window");
+  document.title = `MAI - Scan #${scanWindowId}`;
+  document.getElementById("scanWindowLabel").textContent = `Scan #${scanWindowId}`;
+  loadSettings();
+  Promise.all([loadHistory(), loadSavedAiCves()]).then(() => selectScan(scanWindowId));
+} else {
+  loadSettings();
+  loadHistory();
+  loadSavedAiCves();
+  loadHiddenAiCves();
+  loadAiFeed(false);
+  decodeCveId();
+}
+
+// Saves made in a scan window show up in the other windows when you switch back to them.
+window.addEventListener("focus", () => loadSavedAiCves());
